@@ -7,3 +7,6 @@ dist/
 
 # Take-home spec and reference docs (kept local, not committed)
 *.pdf
+
+# Runtime state written by the backend
+backend/data/

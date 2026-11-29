@@ -1,11 +1,17 @@
 """
 Backend for the DME coordination prototype.
 
-Right now this is just the skeleton: a web server with three endpoints.
+This file is just the HTTP layer. The real pieces live in their own files:
 
-    GET  /api/health  -> is the server up?
-    GET  /api/models  -> which Claude models can the frontend pick from?
-    POST /api/ask     -> send a prompt to Claude, get the reply back
+    case.py   -> the Case: everything we know about a patient's request
+
+Endpoints:
+
+    GET  /api/health             -> is the server up?
+    GET  /api/models             -> which Claude models can the frontend pick from?
+    POST /api/ask                -> send a prompt to Claude, get the reply back
+    GET  /api/cases/{id}         -> the current state of a case
+    POST /api/cases/{id}/reset   -> put a case back to its starting state
 
 Run it with:  uv run fastapi dev main.py
 """
@@ -13,6 +19,8 @@ Run it with:  uv run fastapi dev main.py
 import anthropic
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+
+from case import Case, eleanor_case, load_case, save_case
 
 # The models the frontend can choose between, cheapest first.
 MODELS = {
@@ -82,3 +90,24 @@ def ask(request: AskRequest) -> AskResponse:
     if request.model not in MODELS:
         raise HTTPException(400, f"Unknown model: {request.model}")
     return AskResponse(reply=ask_claude(request.prompt, request.model), model=request.model)
+
+
+@app.get("/api/cases/{case_id}")
+def get_case(case_id: str) -> Case:
+    case = load_case(case_id)
+    if case is None:
+        # First run: start Eleanor's case from the intake data.
+        if case_id != "eleanor":
+            raise HTTPException(404, f"No case named {case_id}")
+        case = eleanor_case()
+        save_case(case)
+    return case
+
+
+@app.post("/api/cases/{case_id}/reset")
+def reset_case(case_id: str) -> Case:
+    if case_id != "eleanor":
+        raise HTTPException(404, f"No case named {case_id}")
+    case = eleanor_case()
+    save_case(case)
+    return case

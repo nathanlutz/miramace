@@ -12,6 +12,16 @@ type Exchange = {
 
 type ModelOption = { id: string; name: string };
 
+type OrderStatus = "verbal_only" | "requested" | "signed";
+
+type Case = {
+  id: string;
+  patient: { name: string; age: number; insurance: string; phone: string | null; address: string | null };
+  equipment: { description: string; hcpcs_code: string };
+  pcp: { name: string; practice: string; phone: string };
+  order_status: OrderStatus;
+};
+
 export default function App() {
   const [health, setHealth] = useState<Health>("checking");
   const [models, setModels] = useState<ModelOption[]>([]);
@@ -48,7 +58,7 @@ export default function App() {
       <Header health={health} models={models} model={model} onModelChange={setModel} />
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[320px_1fr]">
         <aside className="space-y-6">
-          <CasePlaceholder />
+          <CaseCard health={health} />
           <SystemStatus health={health} model={model} />
         </aside>
         <AskClaude model={model} />
@@ -154,19 +164,113 @@ function Card({ title, children, className = "" }: { title: string; children: Re
   );
 }
 
-function CasePlaceholder() {
+const ORDER_STATUS: Record<OrderStatus, { label: string; style: string }> = {
+  verbal_only: { label: "Verbal only", style: "bg-amber-50 text-amber-700 ring-amber-200" },
+  requested: { label: "Requested", style: "bg-sky-50 text-sky-700 ring-sky-200" },
+  signed: { label: "Signed", style: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+};
+
+function CaseCard({ health }: { health: Health }) {
+  const [c, setCase] = useState<Case | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (health !== "up" || c) return;
+    fetch("/api/cases/eleanor")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
+      .then(setCase)
+      .catch((e) => setError(String(e)));
+  }, [health, c]);
+
+  async function reset() {
+    const r = await fetch("/api/cases/eleanor/reset", { method: "POST" });
+    if (r.ok) setCase(await r.json());
+  }
+
+  if (!c) {
+    return (
+      <Card title="Case">
+        {error ? (
+          <p className="text-sm text-rose-600">Couldn’t load case: {error}</p>
+        ) : (
+          <div className="animate-pulse space-y-3">
+            <div className="h-4 w-2/3 rounded bg-slate-200" />
+            <div className="h-3 w-1/2 rounded bg-slate-100" />
+            <div className="h-3 w-3/4 rounded bg-slate-100" />
+          </div>
+        )}
+      </Card>
+    );
+  }
+
+  const status = ORDER_STATUS[c.order_status];
+  const initials = c.patient.name
+    .split(" ")
+    .map((p) => p[0])
+    .join("");
+
   return (
-    <Card title="Cases">
-      <div className="flex flex-col items-center gap-2 py-6 text-center">
-        <div className="grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-400">
-          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2}>
-            <path d="M9 12h6M9 16h6M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
-          </svg>
+    <Card title="Case">
+      <div className="flex items-start gap-3">
+        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700 ring-1 ring-teal-100">
+          {initials}
         </div>
-        <p className="text-sm font-medium text-slate-700">No cases yet</p>
-        <p className="text-xs text-slate-500">Case workflows will appear here once they’re wired up.</p>
+        <div className="min-w-0">
+          <p className="font-semibold leading-tight text-slate-900">{c.patient.name}</p>
+          <p className="text-xs text-slate-500">
+            {c.patient.age} · {c.patient.insurance}
+          </p>
+        </div>
+      </div>
+
+      <dl className="mt-5 space-y-4 text-sm">
+        <Field label="Equipment">
+          {c.equipment.description}{" "}
+          <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600">
+            {c.equipment.hcpcs_code}
+          </span>
+        </Field>
+        <Field label="Physician">
+          {c.pcp.name}
+          <span className="block text-xs text-slate-500">
+            {c.pcp.practice} · {c.pcp.phone}
+          </span>
+        </Field>
+        <Field label="Written order">
+          <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${status.style}`}>
+            {status.label}
+          </span>
+        </Field>
+        <Field label="Patient address">
+          {c.patient.address ?? (
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700">
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2.2}>
+                <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+              </svg>
+              Missing from intake
+            </span>
+          )}
+        </Field>
+      </dl>
+
+      <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
+        <button
+          onClick={reset}
+          className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-800"
+        >
+          Reset case
+        </button>
       </div>
     </Card>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="mb-1 text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</dt>
+      <dd className="text-slate-800">{children}</dd>
+    </div>
   );
 }
 
