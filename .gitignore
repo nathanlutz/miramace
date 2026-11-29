@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+node_modules/
+dist/
+.DS_Store
+*.tsbuildinfo
+
+# Take-home spec and reference docs (kept local, not committed)
+*.pdf
