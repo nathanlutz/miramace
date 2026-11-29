@@ -3,7 +3,8 @@ Backend for the DME coordination prototype.
 
 This file is just the HTTP layer. The real pieces live in their own files:
 
-    case.py   -> the Case: everything we know about a patient's request
+    case.py   -> the Case: everything we know about a patient's request,
+                 plus its timeline of what has happened
 
 Endpoints:
 
@@ -12,6 +13,7 @@ Endpoints:
     POST /api/ask                -> send a prompt to Claude, get the reply back
     GET  /api/cases/{id}         -> the current state of a case
     POST /api/cases/{id}/reset   -> put a case back to its starting state
+    POST /api/cases/{id}/notes   -> a person adds a note to the case's timeline
 
 Run it with:  uv run fastapi dev main.py
 """
@@ -92,11 +94,10 @@ def ask(request: AskRequest) -> AskResponse:
     return AskResponse(reply=ask_claude(request.prompt, request.model), model=request.model)
 
 
-@app.get("/api/cases/{case_id}")
-def get_case(case_id: str) -> Case:
+def find_case(case_id: str) -> Case:
+    """Load a case, or 404. Eleanor's case is created from intake on first use."""
     case = load_case(case_id)
     if case is None:
-        # First run: start Eleanor's case from the intake data.
         if case_id != "eleanor":
             raise HTTPException(404, f"No case named {case_id}")
         case = eleanor_case()
@@ -104,10 +105,30 @@ def get_case(case_id: str) -> Case:
     return case
 
 
+class NoteRequest(BaseModel):
+    text: str
+
+
+@app.get("/api/cases/{case_id}")
+def get_case(case_id: str) -> Case:
+    return find_case(case_id)
+
+
 @app.post("/api/cases/{case_id}/reset")
 def reset_case(case_id: str) -> Case:
     if case_id != "eleanor":
         raise HTTPException(404, f"No case named {case_id}")
     case = eleanor_case()
+    save_case(case)
+    return case
+
+
+@app.post("/api/cases/{case_id}/notes")
+def add_note(case_id: str, request: NoteRequest) -> Case:
+    text = request.text.strip()
+    if not text:
+        raise HTTPException(400, "Note is empty")
+    case = find_case(case_id)
+    case.log("human", text)
     save_case(case)
     return case

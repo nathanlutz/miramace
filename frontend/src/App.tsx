@@ -20,12 +20,47 @@ type Case = {
   equipment: { description: string; hcpcs_code: string };
   pcp: { name: string; practice: string; phone: string };
   order_status: OrderStatus;
+  timeline: TimelineEvent[];
 };
+
+type Actor = "system" | "ai" | "human";
+
+type TimelineEvent = { at: string; actor: Actor; text: string };
+
+const CASE_ID = "eleanor";
 
 export default function App() {
   const [health, setHealth] = useState<Health>("checking");
   const [models, setModels] = useState<ModelOption[]>([]);
   const [model, setModel] = useState<string>("");
+  const [caseData, setCaseData] = useState<Case | null>(null);
+  const [caseError, setCaseError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (health !== "up" || caseData) return;
+    fetch(`/api/cases/${CASE_ID}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
+      .then((c: Case) => {
+        setCaseData(c);
+        setCaseError(null);
+      })
+      .catch((e) => setCaseError(String(e)));
+  }, [health, caseData]);
+
+  async function resetCase() {
+    const r = await fetch(`/api/cases/${CASE_ID}/reset`, { method: "POST" });
+    if (r.ok) setCaseData(await r.json());
+  }
+
+  async function addNote(text: string): Promise<boolean> {
+    const r = await fetch(`/api/cases/${CASE_ID}/notes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (r.ok) setCaseData(await r.json());
+    return r.ok;
+  }
 
   useEffect(() => {
     if (health !== "up" || models.length) return;
@@ -58,10 +93,13 @@ export default function App() {
       <Header health={health} models={models} model={model} onModelChange={setModel} />
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[320px_1fr]">
         <aside className="space-y-6">
-          <CaseCard health={health} />
+          <CaseCard caseData={caseData} error={caseError} onReset={resetCase} />
           <SystemStatus health={health} model={model} />
         </aside>
-        <AskClaude model={model} />
+        <div className="min-w-0 space-y-6">
+          <Timeline caseData={caseData} onAddNote={addNote} />
+          <AskClaude model={model} />
+        </div>
       </main>
     </div>
   );
@@ -170,23 +208,15 @@ const ORDER_STATUS: Record<OrderStatus, { label: string; style: string }> = {
   signed: { label: "Signed", style: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
 };
 
-function CaseCard({ health }: { health: Health }) {
-  const [c, setCase] = useState<Case | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (health !== "up" || c) return;
-    fetch("/api/cases/eleanor")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
-      .then(setCase)
-      .catch((e) => setError(String(e)));
-  }, [health, c]);
-
-  async function reset() {
-    const r = await fetch("/api/cases/eleanor/reset", { method: "POST" });
-    if (r.ok) setCase(await r.json());
-  }
-
+function CaseCard({
+  caseData: c,
+  error,
+  onReset,
+}: {
+  caseData: Case | null;
+  error: string | null;
+  onReset: () => void;
+}) {
   if (!c) {
     return (
       <Card title="Case">
@@ -255,7 +285,7 @@ function CaseCard({ health }: { health: Health }) {
 
       <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
         <button
-          onClick={reset}
+          onClick={onReset}
           className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-800"
         >
           Reset case
@@ -371,6 +401,134 @@ function AskClaude({ model }: { model: string }) {
           </article>
         ))}
       </div>
+    </Card>
+  );
+}
+
+const ACTOR: Record<Actor, { label: string; ring: string; chip: string; icon: ReactNode }> = {
+  system: {
+    label: "System",
+    ring: "bg-slate-100 text-slate-600 ring-slate-200",
+    chip: "bg-slate-100 text-slate-600",
+    icon: (
+      <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z" />
+    ),
+  },
+  ai: {
+    label: "AI",
+    ring: "bg-violet-50 text-violet-600 ring-violet-200",
+    chip: "bg-violet-50 text-violet-700",
+    icon: <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Zm6 12 .9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15Z" />,
+  },
+  human: {
+    label: "Human",
+    ring: "bg-teal-50 text-teal-700 ring-teal-200",
+    chip: "bg-teal-50 text-teal-700",
+    icon: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0" />,
+  },
+};
+
+function relativeTime(iso: string): string {
+  const seconds = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (seconds < 45) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return `${days}d ago`;
+}
+
+function Timeline({
+  caseData,
+  onAddNote,
+}: {
+  caseData: Case | null;
+  onAddNote: (text: string) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [, forceTick] = useState(0);
+
+  // Keep the "5m ago" labels fresh.
+  useEffect(() => {
+    const id = setInterval(() => forceTick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || saving) return;
+    setSaving(true);
+    if (await onAddNote(text)) setDraft("");
+    setSaving(false);
+  }
+
+  const events = caseData?.timeline ?? [];
+
+  return (
+    <Card title={`Timeline${events.length ? ` · ${events.length}` : ""}`}>
+      {!caseData ? (
+        <div className="animate-pulse space-y-4">
+          {[0, 1].map((i) => (
+            <div key={i} className="flex gap-3">
+              <div className="h-7 w-7 rounded-full bg-slate-200" />
+              <div className="flex-1 space-y-2 pt-1">
+                <div className="h-3 w-1/4 rounded bg-slate-200" />
+                <div className="h-3 w-2/3 rounded bg-slate-100" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : events.length === 0 ? (
+        <p className="py-6 text-center text-sm text-slate-400">Nothing has happened on this case yet.</p>
+      ) : (
+        <ol className="relative">
+          {events.map((ev, i) => {
+            const a = ACTOR[ev.actor];
+            const last = i === events.length - 1;
+            return (
+              <li key={`${ev.at}-${i}`} className="relative flex gap-3 pb-5 last:pb-0">
+                {!last && <span className="absolute top-8 bottom-0 left-3.5 w-px bg-slate-200" aria-hidden />}
+                <span className={`relative z-10 grid h-7 w-7 shrink-0 place-items-center rounded-full ring-1 ${a.ring}`}>
+                  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                    {a.icon}
+                  </svg>
+                </span>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`rounded px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider ${a.chip}`}>
+                      {a.label}
+                    </span>
+                    <time className="text-xs text-slate-400" dateTime={ev.at} title={new Date(ev.at).toLocaleString()}>
+                      {relativeTime(ev.at)}
+                    </time>
+                  </div>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-800">{ev.text}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      <form onSubmit={submit} className="mt-6 flex gap-2 border-t border-slate-100 pt-4">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          disabled={!caseData}
+          placeholder="Add a note to the timeline…"
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm shadow-sm outline-none transition placeholder:text-slate-400 focus:border-teal-500 focus:ring-4 focus:ring-teal-500/15 disabled:bg-slate-50"
+        />
+        <button
+          type="submit"
+          disabled={!draft.trim() || saving || !caseData}
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {saving ? "Adding…" : "Add note"}
+        </button>
+      </form>
     </Card>
   );
 }
