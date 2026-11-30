@@ -19,6 +19,7 @@ class OrderCallOutcome(BaseModel):
 
     summary: str
     order: Literal["signed", "waiting_for_signature", "nothing_on_file", "refused", "unclear"]
+    order_code: str | None  # the billing code they read off the order, e.g. "K0001"
 
 
 READ_ORDER_CALL = """\
@@ -37,6 +38,10 @@ Then, `order`: where the order stands *at the end of the call*:
   didn't find one and didn't take one
 - refused: the office or doctor won't issue the order
 - unclear: the call doesn't say, or the office contradicted itself
+
+Then, `order_code`: if the office read us a billing code (HCPCS code, like "K0001")
+from the order on this call, write it exactly as they said it, even if they then
+promised to fix it. Otherwise null.
 
 Judge only by what the office said, not by what we hoped. The label must agree
 with your summary."""

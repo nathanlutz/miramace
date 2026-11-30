@@ -12,7 +12,12 @@ from phone import Persona
 
 
 def pcp_front_desk(attempt: int) -> Persona:
-    """Dr. Chen's front desk. The first request falls in a hole; it's signed by the next call."""
+    """Dr. Chen's front desk.
+
+    Call 1: the request fell in a hole ("we never got it").
+    Call 2: it's signed, but with the wrong billing code ("the order is wrong").
+    Call 3 on: corrected and signed; they'll fax it wherever we say.
+    """
     if attempt == 1:
         behaviour = """\
 The caller is asking about a written order for Eleanor Martinez's wheelchair.
@@ -21,13 +26,21 @@ written order: as far as you can tell, no request reached your office. Say you
 don't see anything. Then be helpful: take down what's needed (patient name, the
 equipment and its billing code) and say you'll put it in Dr. Chen's inbox to sign.
 Signing usually takes a couple of business days. Don't promise a specific day."""
+    elif attempt == 2:
+        behaviour = """\
+The caller is following up on a written order for Eleanor Martinez's wheelchair.
+Dr. Chen signed it yesterday. If they ask what it says, read it exactly: "lightweight
+wheelchair, K0003". (Someone picked the wrong line on the form; you don't notice.)
+If the caller points out it should be a standard manual wheelchair, K0001, apologise,
+say you'll have Dr. Chen correct and re-sign it today, and ask them to call back
+tomorrow to confirm."""
     else:
         behaviour = """\
 The caller is following up on a written order for Eleanor Martinez's wheelchair.
-Good news: Dr. Chen signed it yesterday. It's a standard written order for a
-standard manual wheelchair, K0001. You can fax it to whichever equipment supplier
-they're using. Ask which supplier and their fax number; if they don't have one
-yet, say to call back with it and you'll send it the same day."""
+It's done: Dr. Chen signed a standard written order for a standard manual
+wheelchair, K0001 (corrected, if there was ever a mix-up). If they ask, read that
+back. You can fax it to whichever equipment supplier they're using: ask which
+supplier and their fax number. If they don't have one yet, say to call back with it."""
 
     return Persona(
         name="Maria, front desk at Sunrise Family Medicine (Dr. Sarah Chen's office)",

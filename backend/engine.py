@@ -10,6 +10,7 @@ inside a task, for the parts that are language (making a call, reading what
 was said), never to decide what happens next.
 """
 
+import re
 from datetime import datetime, timedelta
 
 import llm
@@ -76,13 +77,20 @@ def next_due(case: Case, until: datetime) -> Task | None:
 
 def request_order(case: Case) -> None:
     attempt = case.calls_to("pcp") + 1
+    needed = f"{case.equipment.description.lower()} ({case.equipment.hcpcs_code})"
+    if case.order_status == "needs_correction":
+        goal = (
+            f"The signed order we heard about has the wrong billing code ({case.order_code}); "
+            f"it must be a {needed}, or Medicare will deny the claim. Ask whether {case.pcp.name} "
+            "has corrected and re-signed it."
+        )
+    else:
+        goal = f"Get {case.pcp.name}'s office to issue a signed written order for a {needed}, and find out when it will be ready."
+    goal += " If they say it's signed, ask them to read you the item and billing code written on it, so we can check it."
+
     transcript = phone.call(
         persona=world.pcp_front_desk(attempt),
-        goal=(
-            f"Get {case.pcp.name}'s office to issue a signed written order for a "
-            f"{case.equipment.description.lower()} ({case.equipment.hcpcs_code}), "
-            "and find out when it will be ready."
-        ),
+        goal=goal,
         facts=(
             f"- Patient: {case.patient.name}, age {case.patient.age}, {case.patient.insurance}\n"
             f"- Equipment: {case.equipment.description}, billing code {case.equipment.hcpcs_code}\n"
@@ -98,9 +106,23 @@ def request_order(case: Case) -> None:
     outcome = llm.extract(OrderCallOutcome, READ_ORDER_CALL, phone.as_text(transcript))
     case.log("ai", outcome.summary)
 
-    if outcome.order == "signed":
-        case.order_status = "signed"
-        case.log("system", "Written order is signed.")
+    # The billing code check is plain code, not Claude's judgement: a wrong code
+    # means Medicare denies the claim, so it's caught here, before anything is sent.
+    code = normalize_code(outcome.order_code)
+    if code and code != case.equipment.hcpcs_code:
+        case.order_status, case.order_code = "needs_correction", code
+        case.log(
+            "system",
+            f"The order says {code}, but Eleanor needs {case.equipment.hcpcs_code}. Medicare would deny "
+            f"that claim. Checking back in {ORDER_RETRY_AFTER.days} day that it's been corrected.",
+        )
+        case.schedule("request_order", after=ORDER_RETRY_AFTER)
+    elif outcome.order == "signed" and code is None:
+        case.log("system", "The office says it's signed but didn't read us the billing code. Calling back to check it.")
+        case.schedule("request_order", after=ORDER_RETRY_AFTER)
+    elif outcome.order == "signed":
+        case.order_status, case.order_code = "signed", code
+        case.log("system", f"Written order is signed, and its billing code ({code}) matches what Eleanor needs.")
         call_patient_when_ready(case)
     elif outcome.order == "waiting_for_signature":
         case.order_status = "requested"
@@ -112,6 +134,13 @@ def request_order(case: Case) -> None:
     else:  # refused or unclear: not something to retry blindly
         # TODO(escalation step): put this in the advocate's inbox instead of just logging it.
         case.log("system", f"Order call came back '{outcome.order}'. This needs a care advocate.")
+
+
+def normalize_code(code: str | None) -> str | None:
+    """'k 0001' or 'K-0001' -> 'K0001'."""
+    if not code:
+        return None
+    return re.sub(r"[^A-Z0-9]", "", code.upper()) or None
 
 
 def check_order(case: Case) -> None:

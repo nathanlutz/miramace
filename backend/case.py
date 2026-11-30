@@ -52,8 +52,9 @@ class Physician(BaseModel):
     phone: str
 
 
-# Where the doctor's written order stands. Medicare won't pay without a signed one.
-OrderStatus = Literal["verbal_only", "requested", "signed"]
+# Where the doctor's written order stands. Medicare won't pay without a signed one,
+# and it denies the claim if the order's billing code doesn't match what's delivered.
+OrderStatus = Literal["verbal_only", "requested", "needs_correction", "signed"]
 
 # What we know about whether a supplier can serve this patient.
 SupplierStatus = Literal[
@@ -136,6 +137,7 @@ class Case(BaseModel):
     equipment: Equipment
     pcp: Physician
     order_status: OrderStatus
+    order_code: str | None = None  # the billing code written on the signed order, as read back to us
     timeline: list[Event] = []
     tasks: list[Task] = []  # work still to do, in no particular order
     calls: list[Call] = []  # every phone call made on this case

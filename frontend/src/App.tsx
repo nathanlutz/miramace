@@ -4,7 +4,7 @@ type Health = "checking" | "up" | "down";
 
 type ModelOption = { id: string; name: string };
 
-type OrderStatus = "verbal_only" | "requested" | "signed";
+type OrderStatus = "verbal_only" | "requested" | "needs_correction" | "signed";
 
 type Case = {
   id: string;
@@ -19,6 +19,7 @@ type Case = {
   equipment: { description: string; hcpcs_code: string };
   pcp: { name: string; practice: string; phone: string };
   order_status: OrderStatus;
+  order_code: string | null;
   patient_status: PatientStatus;
   delivery_preference: string | null;
   timeline: TimelineEvent[];
@@ -274,6 +275,7 @@ function Card({ title, children, className = "" }: { title: string; children: Re
 const ORDER_STATUS: Record<OrderStatus, { label: string; style: string }> = {
   verbal_only: { label: "Verbal only", style: "bg-amber-50 text-amber-700 ring-amber-200" },
   requested: { label: "Requested", style: "bg-sky-50 text-sky-700 ring-sky-200" },
+  needs_correction: { label: "Wrong code, being fixed", style: "bg-rose-50 text-rose-700 ring-rose-200" },
   signed: { label: "Signed", style: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
 };
 
@@ -349,6 +351,12 @@ function CaseCard({
           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${status.style}`}>
             {status.label}
           </span>
+          {c.order_code && (
+            <span className="mt-1 block text-xs text-slate-500">
+              Code on order: <span className="font-mono">{c.order_code}</span>
+              {c.order_code === c.equipment.hcpcs_code ? " ✓ matches" : ` ✗ needs ${c.equipment.hcpcs_code}`}
+            </span>
+          )}
         </Field>
         <Field label="Contact">
           {c.patient.phone ?? <span className="text-xs text-slate-400">No phone on file</span>}
