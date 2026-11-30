@@ -7,6 +7,7 @@ demo exercises them on purpose. Claude plays each persona (see phone.py); our
 side of the call never sees these instructions.
 """
 
+from case import Supplier
 from phone import Persona
 
 
@@ -34,4 +35,54 @@ yet, say to call back with it and you'll send it the same day."""
             "You're busy but friendly. You can pull up Eleanor's chart by her name alone, "
             f"so don't ask for her date of birth or address.\n\n{behaviour}"
         ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Suppliers. Each one in the directory gets a behaviour, so every way a supplier
+# can fail in the take-home shows up in the demo.
+# ---------------------------------------------------------------------------
+
+SUPPLIER_DEFAULTS = """\
+You work at a Medicare-enrolled supplier of home medical equipment. Unless the
+instructions below say otherwise: you're taking new Medicare patients, you accept
+Medicare assignment (the patient only owes the 20% coinsurance and deductible),
+you have standard manual wheelchairs (K0001) in stock, and you deliver anywhere in
+Chicago. Answer the caller's questions honestly and briefly; don't volunteer things
+they didn't ask."""
+
+SOLID_YES = "You can deliver within about three business days of getting the doctor's order."
+
+NOT_TAKING_NEW = "You're not taking any new Medicare patients right now; you're at capacity. Say so early."
+OUT_OF_STOCK = "You're out of standard manual wheelchairs (K0001). The next shipment is about three weeks out."
+NO_ASSIGNMENT = (
+    "You don't accept Medicare assignment. Patients pay you up front and Medicare "
+    "reimburses them later, so they may owe more than the 20%."
+)
+SUBURBS_ONLY = "You only deliver in your own suburb and the ones next to it, not in the city of Chicago."
+SAYS_YES = "You're eager to help: yes to everything, and you can deliver as soon as tomorrow."
+
+SUPPLIER_BEHAVIOUR = {
+    "lakeshore-home-medical-equipment": NOT_TAKING_NEW,
+    "windy-city-mobility-dme": OUT_OF_STOCK,
+    "prairie-state-medical-supply": None,  # nobody answers
+    "northside-careplus-equipment": SAYS_YES,  # but goes silent later (handoff step)
+    "chicagoland-durable-medical": SOLID_YES,
+    "roosevelt-medical-supply-co": NO_ASSIGNMENT,
+    "halsted-home-health-supply": SOLID_YES,
+    "midwest-mobility-solutions": SUBURBS_ONLY,
+    "belmont-medical-equipment": SOLID_YES,
+    "lincoln-park-dme-services": NOT_TAKING_NEW,
+    "south-loop-medical-supply": OUT_OF_STOCK,
+    "evanston-home-medical": SUBURBS_ONLY,
+}
+
+
+def supplier(supplier: Supplier) -> Persona:
+    """Whoever answers at this supplier."""
+    behaviour = SUPPLIER_BEHAVIOUR.get(supplier.id, SOLID_YES)
+    return Persona(
+        name=f"the person who answers the phone at {supplier.name}, {supplier.address}",
+        instructions=f"{SUPPLIER_DEFAULTS}\n\n{behaviour}".strip(),
+        answers=behaviour is not None,
     )

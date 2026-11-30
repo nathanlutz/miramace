@@ -31,13 +31,14 @@ type SupplierStatus = "not_called" | "no_answer" | "cannot_serve" | "can_serve" 
 
 type Supplier = { id: string; name: string; phone: string; address: string; status: SupplierStatus; note: string | null };
 
-type TaskKind = "request_order" | "check_order";
+type TaskKind = "request_order" | "check_order" | "call_next_supplier";
 
 type Task = { due: string; kind: TaskKind };
 
 const TASK_LABEL: Record<TaskKind, string> = {
   request_order: "Request the written order from the PCP",
   check_order: "Check whether the order is signed",
+  call_next_supplier: "Call the next supplier",
 };
 
 const CASE_ID = "eleanor";

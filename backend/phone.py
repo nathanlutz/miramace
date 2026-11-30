@@ -37,10 +37,14 @@ class Persona:
 
     name: str
     instructions: str
+    answers: bool = True  # False: the phone rings out and nobody picks up
 
 
 def call(persona: Persona, goal: str, facts: str) -> list[Turn]:
-    """Place a call and return the transcript."""
+    """Place a call and return the transcript (empty if nobody picked up)."""
+    if not persona.answers:
+        return []
+
     our_prompt = (
         f"You are {CALLER_INTRO}, calling to help arrange medical equipment. "
         "In your first turn, introduce yourself by name and say plainly that you're "

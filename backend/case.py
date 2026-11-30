@@ -106,7 +106,7 @@ class Event(BaseModel):
 
 
 # The kinds of work the engine knows how to do. Each one has a handler in engine.py.
-TaskKind = Literal["request_order", "check_order"]
+TaskKind = Literal["request_order", "check_order", "call_next_supplier"]
 
 
 class Task(BaseModel):
@@ -212,6 +212,8 @@ def eleanor_case() -> Case:
         now=datetime(2026, 11, 30, 9, 0, tzinfo=CHICAGO),
     )
     case.log("system", "Case opened from intake. PCP noted a verbal order; written order not yet submitted.")
-    # The signed order is the critical path: nothing gets paid without it. Start there.
+    # Two things have to line up, and neither waits on the other, so start both:
+    # the signed order (nothing gets paid without it) and a supplier who can deliver.
     case.schedule("request_order")
+    case.schedule("call_next_supplier")
     return case

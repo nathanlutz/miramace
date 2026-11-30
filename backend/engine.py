@@ -18,7 +18,7 @@ from pydantic import BaseModel
 import llm
 import phone
 import world
-from case import Case, Task
+from case import Case, Supplier, Task
 
 # How long to wait for the PCP's office before following up on the order.
 ORDER_FOLLOW_UP_AFTER = timedelta(days=2)
@@ -27,6 +27,12 @@ ORDER_RETRY_AFTER = timedelta(days=1)
 
 # Our care team's phone line, for people to call us back. (A made-up number.)
 OUR_CALLBACK_NUMBER = "(312) 555-0100"
+
+# Keep calling suppliers until this many can serve her. One is not enough:
+# suppliers sometimes say yes and then go silent, so we want a backup.
+SUPPLIERS_WANTED = 2
+# Suppliers are called one at a time, with a gap between calls.
+BETWEEN_SUPPLIER_CALLS = timedelta(minutes=30)
 
 
 # ---------------------------------------------------------------------------
@@ -73,7 +79,7 @@ def request_order(case: Case) -> None:
             f"- {case.pcp.name} saw her recently and noted a verbal order in her chart\n"
             f"- Medicare needs the signed written order before it will pay\n"
             f"- This is call #{attempt} to the office about this order\n"
-            f"- Our callback number: {OUR_CALLBACK_NUMBER}"
+            f"- Our callback number, for them to reach us: {OUR_CALLBACK_NUMBER}"
         ),
     )
     case.record_call("pcp", transcript, f"Called {case.pcp.practice} about the written order (call #{attempt}).")
@@ -107,6 +113,69 @@ def check_order(case: Case) -> None:
     case.schedule("request_order")
 
 
+def call_next_supplier(case: Case) -> None:
+    supplier = next((s for s in case.suppliers if s.status == "not_called"), None)
+    if supplier is None:
+        able = sum(1 for s in case.suppliers if s.status == "can_serve")
+        # TODO(escalation step): if that's not enough, this needs a care advocate.
+        case.log("system", f"Every supplier in the directory has been called. {able} can serve Eleanor.")
+        return
+
+    call_supplier(case, supplier)
+
+    able = [s.name for s in case.suppliers if s.status == "can_serve"]
+    if len(able) >= SUPPLIERS_WANTED:
+        case.log("system", f"Found {len(able)} suppliers who can serve Eleanor ({', '.join(able)}). Stopping calls.")
+    else:
+        case.schedule("call_next_supplier", after=BETWEEN_SUPPLIER_CALLS)
+
+
+def call_supplier(case: Case, supplier: Supplier) -> None:
+    transcript = phone.call(
+        persona=world.supplier(supplier),
+        goal=(
+            f"Find out whether this supplier can provide a {case.equipment.description.lower()} "
+            f"({case.equipment.hcpcs_code}) for the patient. Ask all four: are they taking new "
+            "Medicare patients; do they accept Medicare assignment (so she only owes the 20% "
+            f"coinsurance); do they have {case.equipment.hcpcs_code} in stock; do they deliver to "
+            "her in Chicago. Also ask how soon they could deliver. Don't set anything up yet: "
+            "say we'll call back once the doctor's order is ready."
+        ),
+        facts=(
+            f"- Patient: {case.patient.name}, age {case.patient.age}, {case.patient.insurance}\n"
+            f"- Equipment: {case.equipment.description}, billing code {case.equipment.hcpcs_code}\n"
+            "- She lives in Chicago. We don't have her exact address yet.\n"
+            f"- The doctor's signed written order is in progress (status: {case.order_status})\n"
+            f"- Our callback number, for them to reach us: {OUR_CALLBACK_NUMBER}"
+        ),
+    )
+
+    if not transcript:
+        supplier.status, supplier.note = "no_answer", "No answer"
+        case.log("system", f"Called {supplier.name}: no answer.")
+        return
+
+    case.record_call(supplier.id, transcript, f"Called {supplier.name} to see if they can serve Eleanor.")
+
+    # Claude reads the call. Code decides what it means for this supplier.
+    outcome = llm.extract(SupplierCallOutcome, READ_SUPPLIER_CALL, phone.as_text(transcript))
+    case.log("ai", outcome.summary)
+
+    answers = {field: getattr(outcome, field) for field in SUPPLIER_REQUIREMENTS}
+    noes = [SUPPLIER_REQUIREMENTS[field] for field, answer in answers.items() if answer == "no"]
+    unclear = [field.replace("_", " ") for field, answer in answers.items() if answer == "unclear"]
+
+    if noes:
+        supplier.status, supplier.note = "cannot_serve", "; ".join(noes)
+    elif unclear:
+        # TODO(escalation step): ask a care advocate, or call back and ask again.
+        supplier.status, supplier.note = "unclear", f"Unclear: {', '.join(unclear)}"
+    else:
+        delivery = f" (delivery: {outcome.earliest_delivery})" if outcome.earliest_delivery else ""
+        supplier.status, supplier.note = "can_serve", f"Yes to everything{delivery}"
+    case.log("system", f"{supplier.name}: {supplier.note}.")
+
+
 # ---------------------------------------------------------------------------
 # Reading calls: what Claude fills in after each call
 # ---------------------------------------------------------------------------
@@ -125,8 +194,8 @@ READ_ORDER_CALL = """\
 You are reading the transcript of a call we made to a doctor's office about a
 patient's signed written order for medical equipment.
 
-First, `summary`: one plain sentence for the case timeline saying what the office
-told us, and what (if anything) they did about the order on this call.
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline
+saying what the office told us, and what (if anything) they did about it on this call.
 
 Then, `order`: where the order stands *at the end of the call*:
 
@@ -142,7 +211,49 @@ Judge only by what the office said, not by what we hoped. The label must agree
 with your summary."""
 
 
+YesNo = Literal["yes", "no", "unclear"]
+
+
+class SupplierCallOutcome(BaseModel):
+    """What a call told us about whether a supplier can serve the patient."""
+
+    summary: str
+    taking_new_medicare_patients: YesNo
+    accepts_assignment: YesNo
+    has_equipment_in_stock: YesNo
+    delivers_to_patient: YesNo
+    earliest_delivery: str | None  # in their words, e.g. "Thursday" or "in 3 business days"
+
+
+# Everything a supplier must say yes to, and how to describe a "no" to each.
+SUPPLIER_REQUIREMENTS = {
+    "taking_new_medicare_patients": "Not taking new Medicare patients",
+    "accepts_assignment": "Won't accept Medicare assignment",
+    "has_equipment_in_stock": "Out of stock",
+    "delivers_to_patient": "Doesn't deliver to her area",
+}
+
+READ_SUPPLIER_CALL = """\
+You are reading the transcript of a call we made to a medical equipment supplier
+to see whether they can provide a wheelchair for a patient in Chicago.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case
+timeline saying what the supplier told us.
+
+Then answer each question with yes, no or unclear, judging only by what the
+supplier said:
+- taking_new_medicare_patients: will they take her on as a new Medicare patient?
+- accepts_assignment: do they accept Medicare assignment for her claim?
+- has_equipment_in_stock: do they have the wheelchair in stock now?
+- delivers_to_patient: will they deliver to her in Chicago?
+
+Use "unclear" if it wasn't asked, wasn't answered, or the answer was vague. If they
+refused one thing early and the rest never came up, those are "unclear", not "no".
+`earliest_delivery`: how soon they said they could deliver, in their words, or null."""
+
+
 HANDLERS = {
     "request_order": request_order,
     "check_order": check_order,
+    "call_next_supplier": call_next_supplier,
 }
