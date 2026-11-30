@@ -63,13 +63,14 @@ const PATIENT_STATUS: Record<PatientStatus, { label: string; style: string }> = 
   unclear: { label: "Unsure", style: "bg-violet-50 text-violet-700 ring-violet-200" },
 };
 
-type DeliveryStatus = "not_started" | "booked" | "order_sent" | "confirmed";
+type DeliveryStatus = "not_started" | "booked" | "order_sent" | "confirmed" | "delivered";
 
 const DELIVERY_STATUS: Record<DeliveryStatus, { label: string; style: string }> = {
   not_started: { label: "Not booked yet", style: "bg-slate-50 text-slate-600 ring-slate-200" },
   booked: { label: "Booked", style: "bg-sky-50 text-sky-700 ring-sky-200" },
   order_sent: { label: "Order faxed to supplier", style: "bg-sky-50 text-sky-700 ring-sky-200" },
   confirmed: { label: "Confirmed", style: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+  delivered: { label: "Delivered", style: "bg-emerald-600 text-white ring-emerald-600" },
 };
 
 type TaskKind =
@@ -79,7 +80,10 @@ type TaskKind =
   | "call_patient"
   | "book_delivery"
   | "send_order"
-  | "confirm_with_supplier";
+  | "confirm_with_supplier"
+  | "update_patient"
+  | "reschedule_delivery"
+  | "check_delivered";
 
 type Task = { due: string; kind: TaskKind };
 
@@ -91,6 +95,9 @@ const TASK_LABEL: Record<TaskKind, string> = {
   book_delivery: "Book delivery with the supplier",
   send_order: "Have the PCP fax the order to the supplier",
   confirm_with_supplier: "Check the supplier has the order",
+  update_patient: "Confirm the delivery with Eleanor",
+  reschedule_delivery: "Ask the supplier to move the date",
+  check_delivered: "Check the wheelchair arrived",
 };
 
 const CASE_ID = "eleanor";
@@ -837,6 +844,22 @@ function Inbox({
   const resolved = items.filter((e) => e.resolved_at);
   const start = caseData.timeline[0]?.at ?? caseData.now;
 
+  if (caseData.delivery_status === "delivered" && open.length === 0) {
+    const supplier = caseData.suppliers.find((s) => s.id === caseData.chosen_supplier);
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-600 px-4 py-3 text-sm text-white shadow-sm">
+        <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+        <span>
+          <span className="font-semibold">Case complete.</span> Eleanor has her wheelchair
+          {supplier ? ` from ${supplier.name}` : ""}.{" "}
+          {items.length === 0 ? "No care advocate was needed." : `A care advocate stepped in ${items.length} time${items.length === 1 ? "" : "s"}.`}
+        </span>
+      </div>
+    );
+  }
+
   if (items.length === 0) {
     return (
       <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-800">
@@ -891,6 +914,9 @@ const RESUME_LABEL: Partial<Record<TaskKind, string>> = {
   book_delivery: "the system will call the supplier again to book",
   send_order: "the system will ask the PCP's office to fax the order again",
   confirm_with_supplier: "the system will check with the supplier again",
+  update_patient: "the system will call Eleanor again about the delivery",
+  reschedule_delivery: "the system will ask the supplier again to move the date",
+  check_delivered: "the system will call Eleanor again to check it arrived",
   call_patient: "the system will call Eleanor again",
 };
 

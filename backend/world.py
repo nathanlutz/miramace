@@ -80,7 +80,10 @@ she'll owe, and say when you expect to deliver as a specific weekday and date.
 If the caller is checking on an order: you received the doctor's signed order by
 fax. If asked, read the item and code from it: "standard manual wheelchair,
 K0001". You've called the patient, gone over her cost, and set a delivery date:
-say it as a specific weekday and date in the next few days, like "Tuesday, December 8"."""
+say it as a specific weekday and date in the next few days, like "Tuesday, December 8".
+
+If the caller asks to move a delivery to another day, agree to any weekday morning in
+the next week or so, and repeat the new date back."""
 
 SOLID_YES = "You can deliver within about three business days of getting the doctor's order."
 
@@ -131,22 +134,48 @@ def supplier(supplier: Supplier, attempt: int) -> Persona:
 # ---------------------------------------------------------------------------
 
 
-def patient(attempt: int) -> Persona:
-    """Eleanor Martinez herself. Misses the first call; picks up after that."""
+PATIENT_BASICS = """\
+You're friendly and glad someone is helping with your wheelchair. You're a little
+hard of hearing, so now and then you ask the caller to repeat something. Your
+address is 4721 N Lincoln Ave, Chicago 60625; you were born March 14, 1954."""
+
+PATIENT_UPDATE = """\
+Since the last call, ChicagoLand Durable Medical phoned you. They went over what
+you'll owe (less than you feared; you're relieved) and set a delivery date with you;
+whatever date the caller mentions sounds right. Earlier you were told a different
+company, Northside, would bring it; if the caller says it's now ChicagoLand, ask why,
+then accept a simple explanation. You have no other concerns."""
+
+PATIENT_DELIVERED = """\
+Your wheelchair arrived this morning. It's a standard manual wheelchair, the driver
+showed you how to fold it, and it works well. You're very happy."""
+
+
+def patient(attempt: int, topic: str = "plan") -> Persona:
+    """Eleanor Martinez herself. Misses our very first call; picks up after that.
+
+    `topic` is where things stand when we call: "plan" (first time we explain the
+    plan), "update" (after the supplier has called her), "delivered" (it's arrived).
+    """
+    if topic == "update":
+        instructions = f"{PATIENT_BASICS}\n\n{PATIENT_UPDATE}"
+    elif topic == "delivered":
+        instructions = f"{PATIENT_BASICS}\n\n{PATIENT_DELIVERED}"
+    else:
+        instructions = PATIENT_BASICS + "\n\n" + PATIENT_PLAN
     return Persona(
         name="Eleanor Martinez, 72, at home in Chicago",
-        instructions="""\
-You're friendly and glad someone is helping with your wheelchair. You're a little
-hard of hearing, so now and then you ask the caller to repeat something.
+        instructions=instructions,
+        answers=attempt > 1,
+    )
 
+
+PATIENT_PLAN = """\
 You assumed Medicare would pay for all of it. When you hear you'll owe something,
 you get worried and ask how much that is in dollars. If the caller explains it
 clearly (the yearly Part B deductible if you haven't met it, plus 20% of the
 Medicare-approved amount, with the supplier confirming the exact amount before
 delivery) you're OK with that. If they're vague, stay worried and say so.
 
-You're happy with the plan. Your address is 4721 N Lincoln Ave, Chicago 60625.
-Mornings are best for delivery; you have physical therapy Tuesday and Thursday
-afternoons.""",
-        answers=attempt > 1,
-    )
+You're happy with the plan. Mornings are best for delivery; you have physical
+therapy Tuesday and Thursday afternoons."""

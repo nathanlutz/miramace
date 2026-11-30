@@ -19,6 +19,9 @@ import world
 from case import Case, Supplier, Task, TaskKind
 from readers import (
     READ_BOOKING_CALL,
+    READ_DELIVERY_CHECK_CALL,
+    READ_PATIENT_UPDATE_CALL,
+    READ_RESCHEDULE_CALL,
     READ_ORDER_CALL,
     READ_PATIENT_CALL,
     READ_SEND_ORDER_CALL,
@@ -26,6 +29,9 @@ from readers import (
     READ_SUPPLIER_CHECK_CALL,
     SUPPLIER_REQUIREMENTS,
     BookingCallOutcome,
+    DeliveryCheckCallOutcome,
+    PatientUpdateCallOutcome,
+    RescheduleCallOutcome,
     OrderCallOutcome,
     PatientCallOutcome,
     SendOrderCallOutcome,
@@ -67,6 +73,11 @@ SUPPLIER_SILENT_AFTER_MISSED = 2
 SUPPLIER_RETRY_AFTER = timedelta(hours=4)
 # If the supplier still hasn't received the order after this many faxes, a person steps in.
 ORDER_MAX_FAXES = 2
+
+# After the patient is updated, wait this long, then check the wheelchair arrived.
+DELIVERY_CHECK_AFTER = timedelta(days=3)
+# If the date doesn't suit her, we move it for her, but only so many times.
+MAX_RESCHEDULES = 2
 
 
 # ---------------------------------------------------------------------------
@@ -292,14 +303,9 @@ def call_patient(case: Case) -> None:
 
     if not transcript:
         case.patient_status = "no_answer"
-        case.record_call("patient", transcript, f"Called Eleanor (call #{attempt}): no answer.")
-        if attempt < PATIENT_MAX_ATTEMPTS:
-            case.log("system", f"Trying Eleanor again in {PATIENT_RETRY_AFTER.seconds // 3600} hours.")
-            case.schedule("call_patient", after=PATIENT_RETRY_AFTER)
-        else:
-            case.escalate(f"Eleanor hasn't answered {attempt} calls. Someone should check on her.", resume="call_patient")
-        return
-
+        return patient_missed_call(case, retry="call_patient")
+    case.patient_missed_calls = 0
+    case.supplier_told_to_patient = supplier.id
     case.record_call("patient", transcript, f"Called Eleanor with the plan (call #{attempt}).")
 
     # Claude reads the call. Code decides what it means.
@@ -475,6 +481,151 @@ def confirm_with_supplier(case: Case) -> None:
         case.log("system", f"{supplier.name} has the order ({checked}). Delivery: {case.delivery_date or 'date not given'}.")
         if outcome.talked_to_patient != "yes":
             case.log("system", f"{supplier.name} hasn't reached Eleanor yet. We'll confirm the date with her ourselves.")
+        case.schedule("update_patient")
+
+
+def update_patient(case: Case) -> None:
+    """Tell Eleanor who's delivering and when, and make sure it works for her."""
+    supplier = case.supplier(case.chosen_supplier)
+    changed = case.supplier_told_to_patient not in (None, supplier.id)
+    previous = case.supplier(case.supplier_told_to_patient).name if changed else None
+    transcript = phone.call(
+        persona=world.patient(case.calls_to("patient") + 1, topic="update"),
+        today=today(case),
+        goal=(
+            "Update the patient on her wheelchair delivery: "
+            + (
+                f"(1) it will now come from {supplier.name}, not {previous}, because {previous} stopped "
+                "responding after agreeing; "
+                if changed
+                else f"(1) {supplier.name} is delivering it; "
+            )
+            + f"(2) delivery is set for {case.delivery_date or 'a date the supplier will confirm'}: check "
+            "that works for her. If it doesn't, ask which day would, and tell her WE will arrange it with "
+            "the supplier and call her back. Never ask her to call the supplier herself. (3) Check the "
+            "supplier has talked her through exactly what she'll owe. NEVER guess a dollar figure."
+        ),
+        facts=(
+            f"- Patient: {case.patient.name}, {case.patient.address}\n"
+            f"- Supplier: {supplier.name}, phone {supplier.phone}\n"
+            f"- Delivery date from the supplier: {case.delivery_date or 'not given'}\n"
+            f"- Her delivery preference: {case.delivery_preference or 'not stated'}\n"
+            f"- Our callback number, for her to reach us: {OUR_CALLBACK_NUMBER}"
+        ),
+    )
+    if not transcript:
+        return patient_missed_call(case, retry="update_patient")
+    case.patient_missed_calls = 0
+    case.supplier_told_to_patient = supplier.id
+    case.record_call("patient", transcript, "Called Eleanor to confirm her delivery.")
+
+    outcome = llm.extract(PatientUpdateCallOutcome, READ_PATIENT_UPDATE_CALL, phone.as_text(transcript))
+    case.log("ai", outcome.summary)
+
+    if outcome.date_works_for_her != "yes" and outcome.requested_date:
+        # We move it for her: she shouldn't have to chase the supplier herself.
+        if case.reschedules >= MAX_RESCHEDULES:
+            case.escalate(f"Eleanor still can't do the delivery date after {case.reschedules} reschedules.", resume="update_patient")
+        else:
+            case.requested_delivery_date = outcome.requested_date
+            case.log("system", f"The date doesn't suit Eleanor. Asking {supplier.name} to move it to {outcome.requested_date}.")
+            case.schedule("reschedule_delivery")
+        return
+    if outcome.date_works_for_her == "no":
+        case.escalate(
+            f"The delivery date from {supplier.name} doesn't work for Eleanor, and she didn't name another day.",
+            resume="update_patient",
+        )
+        return
+    if outcome.supplier_explained_cost != "yes":
+        case.log("system", f"{supplier.name} hasn't gone over her exact cost yet; she knows to expect that before delivery.")
+    case.log("system", f"Eleanor is set for delivery. Checking in {DELIVERY_CHECK_AFTER.days} days that it arrived.")
+    case.schedule("check_delivered", after=DELIVERY_CHECK_AFTER)
+
+
+def reschedule_delivery(case: Case) -> None:
+    """Ask the supplier to move the delivery to the day Eleanor asked for."""
+    supplier = case.supplier(case.chosen_supplier)
+    case.reschedules += 1
+    transcript = phone.call(
+        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1),
+        today=today(case),
+        goal=(
+            f"{case.patient.name} can't do the current delivery date ({case.delivery_date}). Ask them to move "
+            f"it to {case.requested_delivery_date}, or the closest morning they can do, and confirm the new date."
+        ),
+        facts=(
+            f"- Patient: {case.patient.name}, born {case.patient.date_of_birth}\n"
+            f"- Current delivery date: {case.delivery_date}\n"
+            f"- The day she asked for: {case.requested_delivery_date}\n"
+            f"- Her general preference: {case.delivery_preference or 'not stated'}\n"
+            + CONSENT_FACT
+            + f"- Our callback number, for them to reach us: {OUR_CALLBACK_NUMBER}"
+        ),
+    )
+    if not transcript:
+        return supplier_missed_call(case, supplier, retry="reschedule_delivery")
+    case.record_call(supplier.id, transcript, f"Called {supplier.name} to move the delivery date for Eleanor.")
+
+    outcome = llm.extract(RescheduleCallOutcome, READ_RESCHEDULE_CALL, phone.as_text(transcript))
+    case.log("ai", outcome.summary)
+
+    if outcome.agreed == "yes" and outcome.new_date:
+        case.delivery_date = outcome.new_date
+        case.log("system", f"Delivery moved to {outcome.new_date}. Letting Eleanor know.")
+        case.schedule("update_patient")
+    else:
+        case.escalate(f"{supplier.name} wouldn't move the delivery to {case.requested_delivery_date} for Eleanor.", resume="reschedule_delivery")
+
+
+def check_delivered(case: Case) -> None:
+    """The last step: ask Eleanor whether the wheelchair arrived and is right."""
+    supplier = case.supplier(case.chosen_supplier)
+    transcript = phone.call(
+        persona=world.patient(case.calls_to("patient") + 1, topic="delivered"),
+        today=today(case),
+        goal=(
+            f"Check that her {case.equipment.description.lower()} from {supplier.name} arrived, that it's the "
+            "right chair, and that everything is OK. If it all went well, thank her and let her know the "
+            "case is complete and she can call us anytime."
+        ),
+        facts=(
+            f"- Patient: {case.patient.name}\n"
+            f"- Equipment: {case.equipment.description}\n"
+            f"- Supplier: {supplier.name}, expected {case.delivery_date or 'recently'}\n"
+            f"- Our callback number, for her to reach us: {OUR_CALLBACK_NUMBER}"
+        ),
+    )
+    if not transcript:
+        return patient_missed_call(case, retry="check_delivered")
+    case.patient_missed_calls = 0
+    case.record_call("patient", transcript, "Called Eleanor to check her wheelchair arrived.")
+
+    outcome = llm.extract(DeliveryCheckCallOutcome, READ_DELIVERY_CHECK_CALL, phone.as_text(transcript))
+    case.log("ai", outcome.summary)
+
+    if outcome.delivered == "yes" and not outcome.problem:
+        case.delivery_status = "delivered"
+        case.log("system", f"Case complete: Eleanor has her wheelchair from {supplier.name}.")
+    elif outcome.delivered == "yes":
+        case.escalate(f"Eleanor got the wheelchair, but there's a problem: {outcome.problem}.")
+    else:
+        case.escalate(
+            f"Eleanor's wheelchair hasn't arrived (expected {case.delivery_date or 'by now'}). {outcome.problem or ''}".strip(),
+            resume="confirm_with_supplier",
+        )
+
+
+def patient_missed_call(case: Case, retry: TaskKind) -> None:
+    """Eleanor didn't pick up: try again later, and after a few tries, a person checks on her."""
+    case.patient_missed_calls += 1
+    case.record_call("patient", [], "Called Eleanor: no answer.")
+    if case.patient_missed_calls < PATIENT_MAX_ATTEMPTS:
+        case.log("system", f"Trying Eleanor again in {PATIENT_RETRY_AFTER.seconds // 3600} hours.")
+        case.schedule(retry, after=PATIENT_RETRY_AFTER)
+    else:
+        case.patient_missed_calls = 0
+        case.escalate(f"Eleanor hasn't answered {PATIENT_MAX_ATTEMPTS} calls in a row. Someone should check on her.", resume=retry)
 
 
 def supplier_missed_call(case: Case, supplier: Supplier, retry: TaskKind) -> None:
@@ -509,4 +660,7 @@ HANDLERS = {
     "book_delivery": book_delivery,
     "send_order": send_order,
     "confirm_with_supplier": confirm_with_supplier,
+    "update_patient": update_patient,
+    "reschedule_delivery": reschedule_delivery,
+    "check_delivered": check_delivered,
 }

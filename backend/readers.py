@@ -183,3 +183,68 @@ Then, judging only by what the supplier said:
 - talked_to_patient: have they spoken with the patient about delivery and her cost?
 - delivery_date: the delivery date they gave, as a short date like "Monday, December 7",
   or null."""
+
+
+class PatientUpdateCallOutcome(BaseModel):
+    """What a call told us after the supplier confirmed: is the patient set for delivery?"""
+
+    summary: str
+    knows_delivery_date: YesNo
+    date_works_for_her: YesNo
+    requested_date: str | None  # if not, the day she asked for instead
+    supplier_explained_cost: YesNo
+    concerns: str | None
+
+
+READ_PATIENT_UPDATE_CALL = """\
+You are reading the transcript of a call we made to a patient to update her on her
+wheelchair delivery.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
+
+Then, judging only by what she said:
+- knows_delivery_date: by the end of the call, does she know when it's coming?
+- date_works_for_her: is she OK with that date?
+- requested_date: if she asked for a different day, that day as a short date like
+  "Wednesday, December 9 (morning)", or null.
+- supplier_explained_cost: has the supplier talked her through what she'll owe?
+- concerns: anything she's still worried about, in a few words, or null."""
+
+
+class DeliveryCheckCallOutcome(BaseModel):
+    """What a call told us about whether the wheelchair actually arrived."""
+
+    summary: str
+    delivered: YesNo
+    problem: str | None  # anything wrong: the wrong chair, damage, a missed delivery...
+
+
+READ_DELIVERY_CHECK_CALL = """\
+You are reading the transcript of a call we made to a patient to check that her
+wheelchair was delivered.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
+
+Then, judging only by what she said:
+- delivered: does she have the wheelchair?
+- problem: anything wrong with it or the delivery, in a few words, or null if all is well."""
+
+
+class RescheduleCallOutcome(BaseModel):
+    """What a call told us about moving the delivery date."""
+
+    summary: str
+    agreed: YesNo
+    new_date: str | None
+
+
+READ_RESCHEDULE_CALL = """\
+You are reading the transcript of a call we made to a medical equipment supplier,
+asking them to move a patient's delivery to a day that suits her.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
+
+Then:
+- agreed: did they agree to a new delivery date?
+- new_date: the new date they agreed to, as a short date like "Wednesday, December 9
+  (morning)", or null."""

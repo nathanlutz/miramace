@@ -124,6 +124,9 @@ TaskKind = Literal[
     "book_delivery",
     "send_order",
     "confirm_with_supplier",
+    "update_patient",
+    "reschedule_delivery",
+    "check_delivered",
 ]
 
 # Where things stand with the patient herself.
@@ -142,6 +145,7 @@ DeliveryStatus = Literal[
     "booked",  # the supplier agreed to deliver and gave us a fax number
     "order_sent",  # the doctor's office says it faxed them the signed order
     "confirmed",  # the supplier has the order (right code) and a delivery date
+    "delivered",  # Eleanor has her wheelchair: the case is complete
 ]
 
 
@@ -175,11 +179,15 @@ class Case(BaseModel):
     calls: list[Call] = []  # every phone call made on this case
     suppliers: list[Supplier] = []  # everyone in the directory, in directory order
     patient_status: PatientStatus = "not_contacted"
+    patient_missed_calls: int = 0  # unanswered calls in a row; reset when she picks up
+    supplier_told_to_patient: str | None = None  # the supplier we last told her about
     delivery_preference: str | None = None  # when she'd like it delivered, in her words
     escalations: list[Escalation] = []  # the care advocate's inbox for this case
     chosen_supplier: str | None = None  # id of the supplier we're handing off to
     delivery_status: DeliveryStatus = "not_started"
     delivery_date: str | None = None  # as the supplier said it, e.g. "Friday morning, Dec 4"
+    requested_delivery_date: str | None = None  # a different day Eleanor asked for
+    reschedules: int = 0  # times we've asked the supplier to move the date for her
 
     # Simulated time. Each case keeps its own clock, so a demo can skip ahead
     # days in seconds. In production this would simply be the real time.
