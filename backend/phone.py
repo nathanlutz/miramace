@@ -20,6 +20,11 @@ from case import Turn
 END_CALL = "[END CALL]"
 MAX_TURNS = 16  # a safety net so a call can't go on forever
 
+# Who our caller is. It always says up front that it's an automated assistant:
+# people should know when they're talking to an AI, especially in healthcare.
+CALLER_NAME = "Alex"
+CALLER_INTRO = f"{CALLER_NAME}, an automated assistant with the patient's care team"
+
 SPEAKING_RULES = f"""\
 This is a live phone call. Reply with only the words you say out loud: one short
 turn, usually one to three sentences. No stage directions, no narration.
@@ -37,9 +42,11 @@ class Persona:
 def call(persona: Persona, goal: str, facts: str) -> list[Turn]:
     """Place a call and return the transcript."""
     our_prompt = (
-        "You are a care coordinator calling on behalf of a patient to arrange "
-        "medical equipment. Be warm, brief and specific. Never invent details "
-        "you weren't given; if asked for something you don't have, say so.\n\n"
+        f"You are {CALLER_INTRO}, calling to help arrange medical equipment. "
+        "In your first turn, introduce yourself by name and say plainly that you're "
+        "an automated assistant calling on the patient's behalf. Be warm, brief and "
+        "specific. Never invent details you weren't given; if asked for something you "
+        "don't have, say so.\n\n"
         f"Goal of this call: {goal}\n\nWhat you know:\n{facts}\n\n{SPEAKING_RULES}"
     )
     their_prompt = f"You are {persona.name}, answering the phone.\n\n{persona.instructions}\n\n{SPEAKING_RULES}"
