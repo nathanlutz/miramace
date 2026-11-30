@@ -43,9 +43,14 @@ class Physician(BaseModel):
 # Where the doctor's written order stands. Medicare won't pay without a signed one.
 OrderStatus = Literal["verbal_only", "requested", "signed"]
 
-# Who did something on the case: plain code, Claude, or a person.
+# Who on our side did something on the case:
+#   system   -> plain code (deciding what's next, checking Medicare's rules)
+#   ai       -> Claude (making calls, reading what was said)
+#   advocate -> a care advocate, the one person in the loop
 # Keeping these separate makes it visible where AI is (and isn't) involved.
-Actor = Literal["system", "ai", "human"]
+# Outside parties (Eleanor, the PCP's office, suppliers) never act directly;
+# what they say reaches the case through a call made by one of these.
+Actor = Literal["system", "ai", "advocate"]
 
 
 class Event(BaseModel):

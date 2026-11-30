@@ -23,7 +23,7 @@ type Case = {
   timeline: TimelineEvent[];
 };
 
-type Actor = "system" | "ai" | "human";
+type Actor = "system" | "ai" | "advocate";
 
 type TimelineEvent = { at: string; actor: Actor; text: string };
 
@@ -420,8 +420,8 @@ const ACTOR: Record<Actor, { label: string; ring: string; chip: string; icon: Re
     chip: "bg-violet-50 text-violet-700",
     icon: <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Zm6 12 .9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15Z" />,
   },
-  human: {
-    label: "Human",
+  advocate: {
+    label: "Advocate",
     ring: "bg-teal-50 text-teal-700 ring-teal-200",
     chip: "bg-teal-50 text-teal-700",
     icon: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0" />,

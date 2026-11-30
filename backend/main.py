@@ -13,7 +13,7 @@ Endpoints:
     POST /api/ask                -> send a prompt to Claude, get the reply back
     GET  /api/cases/{id}         -> the current state of a case
     POST /api/cases/{id}/reset   -> put a case back to its starting state
-    POST /api/cases/{id}/notes   -> a person adds a note to the case's timeline
+    POST /api/cases/{id}/notes   -> a care advocate adds a note to the case's timeline
 
 Run it with:  uv run fastapi dev main.py
 """
@@ -129,6 +129,6 @@ def add_note(case_id: str, request: NoteRequest) -> Case:
     if not text:
         raise HTTPException(400, "Note is empty")
     case = find_case(case_id)
-    case.log("human", text)
+    case.log("advocate", text)
     save_case(case)
     return case
