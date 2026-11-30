@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0025 · Timeline filters: show just the decisions, or just the AI</title>
+<meta name="change-number" content="25">
+<meta name="change-title" content="Timeline filters: show just the decisions, or just the AI">
+<meta name="change-date" content="2026-11-29">
+<meta name="change-stats" content="1 file · +45 −4">
+<meta name="change-summary" content="A finished case has about 60 timeline entries, which is a lot to scroll through in a live demo. The timeline now has two controls. Frontend only.">
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --subtle: #f6f8fa;
+  --accent: #0969da;
+  --add-bg: #dafbe1; --add-num: #ccffd8; --add-x: #abf2bc; --add-fg: #1a7f37;
+  --del-bg: #ffebe9; --del-num: #ffd7d5; --del-x: #ff818266; --del-fg: #d1242f;
+  --hunk-bg: #ddf4ff; --hunk-fg: #59636e; --code: #eff1f3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+    --accent: #4493f8;
+    --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+    --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+    --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+  --accent: #4493f8;
+  --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+  --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+  --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .code, .path { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 16px 64px; }
+.crumbs { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+.crumbs span { margin: 0 4px; }
+
+.page-head { border: 1px solid var(--border); border-radius: 6px; padding: 20px 24px; margin-bottom: 16px; }
+.eyebrow { font-size: 12px; color: var(--muted); }
+h1 { font-size: 24px; font-weight: 600; margin: 4px 0 12px; letter-spacing: -0.01em; }
+.summary { max-width: 860px; }
+.summary h2 { font-size: 15px; font-weight: 600; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.summary p { margin: 0 0 10px; }
+.summary ul { margin: 0 0 10px; padding-left: 22px; }
+.summary li { margin: 3px 0; }
+.summary code { font-size: 85%; background: var(--code); padding: 0.15em 0.4em; border-radius: 6px; }
+
+.toc { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; overflow: hidden; }
+.toc-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--subtle); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.toc ul { list-style: none; margin: 0; padding: 6px 0; }
+.toc li { display: flex; align-items: center; gap: 12px; padding: 4px 16px; }
+.toc li a { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; color: var(--fg); }
+.toc li a .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.spacer { flex: 1; }
+.btn { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; }
+.btn:hover { background: var(--subtle); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #bf8700; }
+.dot.added { background: var(--add-fg); } .dot.deleted { background: var(--del-fg); } .dot.renamed { background: var(--accent); }
+
+.stat { font-size: 12px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.stat .a { color: var(--add-fg); } .stat .d { color: var(--del-fg); }
+.blocks { display: inline-flex; gap: 1px; margin-left: 2px; }
+.blocks i { width: 8px; height: 8px; border-radius: 1px; background: var(--border); }
+.blocks i.g { background: var(--add-fg); } .blocks i.r { background: var(--del-fg); }
+
+.file { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; }
+.file-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; background: var(--subtle); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; cursor: pointer; }
+.file.closed .file-head { border-bottom: none; border-radius: 6px; }
+.file.closed .file-body { display: none; }
+.file .path { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.chev { background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 4px; }
+.chev svg { fill: currentColor; transition: transform .12s; }
+.file.closed .chev svg { transform: rotate(-90deg); }
+.badge { font-size: 11px; font-weight: 500; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.badge.added { color: var(--add-fg); border-color: currentColor; }
+.badge.deleted { color: var(--del-fg); border-color: currentColor; }
+.viewed { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--bg); cursor: pointer; white-space: nowrap; }
+
+.scroll { overflow-x: auto; }
+table.diff { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 20px; }
+.diff td { padding: 0; vertical-align: top; }
+.diff .num { width: 1%; min-width: 50px; padding: 0 10px; text-align: right; color: var(--muted); user-select: none; }
+.diff .num::before { content: attr(data-n); }
+.diff .code { padding: 0 16px 0 0; white-space: pre; }
+.diff .sign { display: inline-block; width: 22px; text-align: center; user-select: none; color: var(--muted); }
+.diff tr.add .code { background: var(--add-bg); } .diff tr.add .num { background: var(--add-num); }
+.diff tr.del .code { background: var(--del-bg); } .diff tr.del .num { background: var(--del-num); }
+.diff tr.add .sign { color: var(--add-fg); } .diff tr.del .sign { color: var(--del-fg); }
+.diff tr.add .x { background: var(--add-x); border-radius: 2px; }
+.diff tr.del .x { background: var(--del-x); border-radius: 2px; }
+.diff tr.hunk td { background: var(--hunk-bg); color: var(--hunk-fg); }
+.diff tr.hunk .code { padding: 4px 16px 4px 10px; }
+.diff tr.note .code { color: var(--muted); font-style: italic; padding-left: 10px; }
+.notice { padding: 14px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+.link { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+.link:hover { text-decoration: underline; }
+
+ul.index { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+ul.index li { padding: 14px 16px; border-top: 1px solid var(--border); }
+ul.index li:first-child { border-top: 0; }
+ul.index a { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; color: var(--fg); }
+ul.index a:hover .t { color: var(--accent); }
+ul.index .num { font-family: ui-monospace, monospace; color: var(--muted); grid-row: span 2; padding-top: 1px; }
+ul.index .t { font-weight: 600; font-size: 15px; }
+ul.index .s { color: var(--muted); font-size: 13px; }
+ul.index .meta { display: block; margin-left: 48px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+ul.index .empty { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .page-head { padding: 16px; }
+  h1 { font-size: 20px; }
+  .file-head { flex-wrap: wrap; }
+  .file-head .stat { order: 3; }
+  .diff .num { min-width: 36px; padding: 0 6px; }
+  ul.index .meta { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="crumbs"><a href="index.html">All changes</a> <span>/</span> 0025</nav>
+  <header class="page-head">
+    <div class="eyebrow">Change 0025 · 2026-11-29 · on top of d16feaa</div>
+    <h1>Timeline filters: show just the decisions, or just the AI</h1>
+    <div class="summary"><p>A finished case has about 60 timeline entries, which is a lot to scroll through in a live demo. The timeline now has two controls. <strong>Frontend only.</strong></p>
+<ul><li><strong>Filter by actor:</strong> *All*, *System*, *AI*, *Advocate*, each with a count. <strong>System</strong> alone shows every decision the system made, with a note that these are all plain code. <strong>AI</strong> alone shows every call Claude made and what it read from each. On a completed run the counts tell the story by themselves: <strong>System · 25, AI · 34, Advocate · 0.</strong></li><li><strong>Newest first / oldest first:</strong> during <strong>Run until done</strong>, newest-first keeps each new call at the top instead of far down the page.</li></ul>
+<p>Found by screenshotting the UI after a full run (headless Chrome). It was the first time the UI had been looked at with a completed case.</p></div>
+  </header>
+
+  <section class="toc">
+    <div class="toc-head">
+      <strong>1 file changed</strong>
+      <span class="stat"><span class="a">+45</span> <span class="d">−4</span></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-all="open">Expand all</button>
+      <button type="button" class="btn" data-all="close">Collapse all</button>
+    </div>
+    <ul><li><a href="#file-0"><span class="dot modified"></span><span class="path">frontend/src/App.tsx</span></a><span class="stat"><span class="a">+45</span> <span class="d">−4</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span></li></ul>
+  </section>
+
+  
+<section class="file" id="file-0" data-path="frontend/src/App.tsx">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+45</span> <span class="d">−4</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span>
+    <span class="path">frontend/src/App.tsx</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -555,12 +555,51 @@ function Timeline({</td></tr><tr class="ctx"><td class="num" data-n="555"></td><td class="num" data-n="555"></td><td class="code"><span class="sign"> </span>    if (await onAddNote(text)) setDraft(&quot;&quot;);</td></tr><tr class="ctx"><td class="num" data-n="556"></td><td class="num" data-n="556"></td><td class="code"><span class="sign"> </span>    setSaving(false);</td></tr><tr class="ctx"><td class="num" data-n="557"></td><td class="num" data-n="557"></td><td class="code"><span class="sign"> </span>  }</td></tr><tr class="ctx"><td class="num" data-n="558"></td><td class="num" data-n="558"></td><td class="code"><span class="sign"> </span></td></tr><tr class="del"><td class="num" data-n="559"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>  const events = caseData?.timeline ?? [];</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="559"></td><td class="code"><span class="sign">+</span>  const [filter, setFilter] = useState&lt;Actor | &quot;all&quot;&gt;(&quot;all&quot;);</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="560"></td><td class="code"><span class="sign">+</span>  const [newestFirst, setNewestFirst] = useState(false);</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="561"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="562"></td><td class="code"><span class="sign">+</span>  const allEvents = caseData?.timeline ?? [];</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="563"></td><td class="code"><span class="sign">+</span>  const start = allEvents[0]?.at ?? &quot;&quot;;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="564"></td><td class="code"><span class="sign">+</span>  const filtered = allEvents.filter((ev) =&gt; filter === &quot;all&quot; || ev.actor === filter);</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="565"></td><td class="code"><span class="sign">+</span>  const events = newestFirst ? [...filtered].reverse() : filtered;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="566"></td><td class="code"><span class="sign">+</span>  const counts = { system: 0, ai: 0, advocate: 0 } as Record&lt;Actor, number&gt;;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="567"></td><td class="code"><span class="sign">+</span>  allEvents.forEach((ev) =&gt; (counts[ev.actor] += 1));</td></tr><tr class="ctx"><td class="num" data-n="560"></td><td class="num" data-n="568"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="561"></td><td class="num" data-n="569"></td><td class="code"><span class="sign"> </span>  return (</td></tr><tr class="del"><td class="num" data-n="562"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>    &lt;Card title={`Timeline${<span class="x">events</span>.length ? ` · ${<span class="x">events</span>.length}` : &quot;&quot;}`}&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="570"></td><td class="code"><span class="sign">+</span>    &lt;Card title={`Timeline${<span class="x">allEvents</span>.length ? ` · ${<span class="x">allEvents</span>.length}` : &quot;&quot;}`}&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="571"></td><td class="code"><span class="sign">+</span>      {allEvents.length &gt; 0 &amp;&amp; (</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="572"></td><td class="code"><span class="sign">+</span>        &lt;div className=&quot;-mt-1 mb-5 flex flex-wrap items-center gap-2&quot;&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="573"></td><td class="code"><span class="sign">+</span>          {([&quot;all&quot;, &quot;system&quot;, &quot;ai&quot;, &quot;advocate&quot;] as const).map((f) =&gt; {</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="574"></td><td class="code"><span class="sign">+</span>            const active = filter === f;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="575"></td><td class="code"><span class="sign">+</span>            const label = f === &quot;all&quot; ? `All · ${allEvents.length}` : `${ACTOR[f].label} · ${counts[f]}`;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="576"></td><td class="code"><span class="sign">+</span>            return (</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="577"></td><td class="code"><span class="sign">+</span>              &lt;button</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="578"></td><td class="code"><span class="sign">+</span>                key={f}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="579"></td><td class="code"><span class="sign">+</span>                onClick={() =&gt; setFilter(f)}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="580"></td><td class="code"><span class="sign">+</span>                className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 transition ${</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="581"></td><td class="code"><span class="sign">+</span>                  active ? &quot;bg-slate-900 text-white ring-slate-900&quot; : &quot;bg-white text-slate-600 ring-slate-200 hover:bg-slate-50&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="582"></td><td class="code"><span class="sign">+</span>                }`}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="583"></td><td class="code"><span class="sign">+</span>              &gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="584"></td><td class="code"><span class="sign">+</span>                {label}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="585"></td><td class="code"><span class="sign">+</span>              &lt;/button&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="586"></td><td class="code"><span class="sign">+</span>            );</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="587"></td><td class="code"><span class="sign">+</span>          })}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="588"></td><td class="code"><span class="sign">+</span>          &lt;span className=&quot;flex-1&quot; /&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="589"></td><td class="code"><span class="sign">+</span>          &lt;button</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="590"></td><td class="code"><span class="sign">+</span>            onClick={() =&gt; setNewestFirst((v) =&gt; !v)}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="591"></td><td class="code"><span class="sign">+</span>            className=&quot;rounded-full px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="592"></td><td class="code"><span class="sign">+</span>          &gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="593"></td><td class="code"><span class="sign">+</span>            {newestFirst ? &quot;↑ Newest first&quot; : &quot;↓ Oldest first&quot;}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="594"></td><td class="code"><span class="sign">+</span>          &lt;/button&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="595"></td><td class="code"><span class="sign">+</span>        &lt;/div&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="596"></td><td class="code"><span class="sign">+</span>      )}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="597"></td><td class="code"><span class="sign">+</span>      {filter === &quot;system&quot; &amp;&amp; (</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="598"></td><td class="code"><span class="sign">+</span>        &lt;p className=&quot;-mt-2 mb-4 text-xs text-slate-500&quot;&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="599"></td><td class="code"><span class="sign">+</span>          Every decision the system made: plain code, no AI. Claude only makes the calls and reads them.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="600"></td><td class="code"><span class="sign">+</span>        &lt;/p&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="601"></td><td class="code"><span class="sign">+</span>      )}</td></tr><tr class="ctx"><td class="num" data-n="563"></td><td class="num" data-n="602"></td><td class="code"><span class="sign"> </span>      {!caseData ? (</td></tr><tr class="ctx"><td class="num" data-n="564"></td><td class="num" data-n="603"></td><td class="code"><span class="sign"> </span>        &lt;div className=&quot;animate-pulse space-y-4&quot;&gt;</td></tr><tr class="ctx"><td class="num" data-n="565"></td><td class="num" data-n="604"></td><td class="code"><span class="sign"> </span>          {[0, 1].map((i) =&gt; (</td></tr><tr class="ctx"><td class="num" data-n="566"></td><td class="num" data-n="605"></td><td class="code"><span class="sign"> </span>            &lt;div key={i} className=&quot;flex gap-3&quot;&gt;</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -572,9 +611,11 @@ function Timeline({</td></tr><tr class="ctx"><td class="num" data-n="572"></td><td class="num" data-n="611"></td><td class="code"><span class="sign"> </span>            &lt;/div&gt;</td></tr><tr class="ctx"><td class="num" data-n="573"></td><td class="num" data-n="612"></td><td class="code"><span class="sign"> </span>          ))}</td></tr><tr class="ctx"><td class="num" data-n="574"></td><td class="num" data-n="613"></td><td class="code"><span class="sign"> </span>        &lt;/div&gt;</td></tr><tr class="ctx"><td class="num" data-n="575"></td><td class="num" data-n="614"></td><td class="code"><span class="sign"> </span>      ) : events.length === 0 ? (</td></tr><tr class="del"><td class="num" data-n="576"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>        &lt;p className=&quot;py-6 text-center text-sm text-slate-400&quot;&gt;<span class="x">Nothing has happened on this case yet.&lt;/p&gt;</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="615"></td><td class="code"><span class="sign">+</span>        &lt;p className=&quot;py-6 text-center text-sm text-slate-400&quot;&gt;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="616"></td><td class="code"><span class="sign">+</span>          {allEvents.length === 0 ? &quot;Nothing has happened on this case yet.&quot; : &quot;Nothing from this actor yet.&quot;}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="617"></td><td class="code"><span class="sign">+</span>        &lt;/p&gt;</td></tr><tr class="ctx"><td class="num" data-n="577"></td><td class="num" data-n="618"></td><td class="code"><span class="sign"> </span>      ) : (</td></tr><tr class="ctx"><td class="num" data-n="578"></td><td class="num" data-n="619"></td><td class="code"><span class="sign"> </span>        &lt;ol className=&quot;relative&quot;&gt;</td></tr><tr class="ctx"><td class="num" data-n="579"></td><td class="num" data-n="620"></td><td class="code"><span class="sign"> </span>          {events.map((ev, i) =&gt; {</td></tr><tr class="ctx"><td class="num" data-n="580"></td><td class="num" data-n="621"></td><td class="code"><span class="sign"> </span>            const a = ACTOR[ev.actor];</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -592,9 +633,9 @@ function Timeline({</td></tr><tr class="ctx"><td class="num" data-n="592"></td><td class="num" data-n="633"></td><td class="code"><span class="sign"> </span>                    &lt;span className={`rounded px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider ${a.chip}`}&gt;</td></tr><tr class="ctx"><td class="num" data-n="593"></td><td class="num" data-n="634"></td><td class="code"><span class="sign"> </span>                      {a.label}</td></tr><tr class="ctx"><td class="num" data-n="594"></td><td class="num" data-n="635"></td><td class="code"><span class="sign"> </span>                    &lt;/span&gt;</td></tr><tr class="ctx"><td class="num" data-n="595"></td><td class="num" data-n="636"></td><td class="code"><span class="sign"> </span>                    &lt;time className=&quot;text-xs text-slate-400&quot; dateTime={ev.at}&gt;</td></tr><tr class="del"><td class="num" data-n="596"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>                      Day {dayNumber(ev.at, <span class="x">events[0].at</span>)} · {formatSimTime(ev.at)}</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="637"></td><td class="code"><span class="sign">+</span>                      Day {dayNumber(ev.at, <span class="x">start</span>)} · {formatSimTime(ev.at)}</td></tr><tr class="ctx"><td class="num" data-n="597"></td><td class="num" data-n="638"></td><td class="code"><span class="sign"> </span>                    &lt;/time&gt;</td></tr><tr class="ctx"><td class="num" data-n="598"></td><td class="num" data-n="639"></td><td class="code"><span class="sign"> </span>                  &lt;/div&gt;</td></tr><tr class="ctx"><td class="num" data-n="599"></td><td class="num" data-n="640"></td><td class="code"><span class="sign"> </span>                  &lt;p className=&quot;mt-1 text-sm leading-relaxed text-slate-800&quot;&gt;{ev.text}&lt;/p&gt;</td></tr><tr class="ctx"><td class="num" data-n="600"></td><td class="num" data-n="641"></td><td class="code"><span class="sign"> </span>                  {ev.call !== null &amp;&amp; caseData.calls[ev.call]?.transcript.length &gt; 0 &amp;&amp; (</td></tr></table></div></div>
+</section>
+</div>
+<script>
+const key = (p) => 'viewed:' + location.pathname + ':' + p;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v ? localStorage.setItem(k, '1') : localStorage.removeItem(k); } catch {} },
+};
+function setOpen(file, open) {
+  file.classList.toggle('closed', !open);
+  file.querySelector('.chev').setAttribute('aria-expanded', String(open));
+}
+document.querySelectorAll('.file').forEach((file) => {
+  const box = file.querySelector('[data-viewed]');
+  if (store.get(key(file.dataset.path))) { box.checked = true; setOpen(file, false); }
+  file.querySelector('.file-head').addEventListener('click', (e) => {
+    if (e.target.closest('.viewed')) return;
+    setOpen(file, file.classList.contains('closed'));
+  });
+  box.addEventListener('change', () => {
+    store.set(key(file.dataset.path), box.checked);
+    setOpen(file, !box.checked);
+  });
+  const reveal = file.querySelector('[data-reveal]');
+  if (reveal) reveal.addEventListener('click', () => {
+    file.querySelector('.hidden-diff').hidden = false;
+    reveal.closest('.notice').remove();
+  });
+});
+document.querySelectorAll('[data-all]').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('.file').forEach((f) => setOpen(f, btn.dataset.all === 'open'));
+}));
+</script>
+</body>
+</html>

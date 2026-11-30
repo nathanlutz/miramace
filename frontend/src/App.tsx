@@ -556,10 +556,49 @@ function Timeline({
     setSaving(false);
   }
 
-  const events = caseData?.timeline ?? [];
+  const [filter, setFilter] = useState<Actor | "all">("all");
+  const [newestFirst, setNewestFirst] = useState(false);
+
+  const allEvents = caseData?.timeline ?? [];
+  const start = allEvents[0]?.at ?? "";
+  const filtered = allEvents.filter((ev) => filter === "all" || ev.actor === filter);
+  const events = newestFirst ? [...filtered].reverse() : filtered;
+  const counts = { system: 0, ai: 0, advocate: 0 } as Record<Actor, number>;
+  allEvents.forEach((ev) => (counts[ev.actor] += 1));
 
   return (
-    <Card title={`Timeline${events.length ? ` · ${events.length}` : ""}`}>
+    <Card title={`Timeline${allEvents.length ? ` · ${allEvents.length}` : ""}`}>
+      {allEvents.length > 0 && (
+        <div className="-mt-1 mb-5 flex flex-wrap items-center gap-2">
+          {(["all", "system", "ai", "advocate"] as const).map((f) => {
+            const active = filter === f;
+            const label = f === "all" ? `All · ${allEvents.length}` : `${ACTOR[f].label} · ${counts[f]}`;
+            return (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 transition ${
+                  active ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+          <span className="flex-1" />
+          <button
+            onClick={() => setNewestFirst((v) => !v)}
+            className="rounded-full px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50"
+          >
+            {newestFirst ? "↑ Newest first" : "↓ Oldest first"}
+          </button>
+        </div>
+      )}
+      {filter === "system" && (
+        <p className="-mt-2 mb-4 text-xs text-slate-500">
+          Every decision the system made: plain code, no AI. Claude only makes the calls and reads them.
+        </p>
+      )}
       {!caseData ? (
         <div className="animate-pulse space-y-4">
           {[0, 1].map((i) => (
@@ -573,7 +612,9 @@ function Timeline({
           ))}
         </div>
       ) : events.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-400">Nothing has happened on this case yet.</p>
+        <p className="py-6 text-center text-sm text-slate-400">
+          {allEvents.length === 0 ? "Nothing has happened on this case yet." : "Nothing from this actor yet."}
+        </p>
       ) : (
         <ol className="relative">
           {events.map((ev, i) => {
@@ -593,7 +634,7 @@ function Timeline({
                       {a.label}
                     </span>
                     <time className="text-xs text-slate-400" dateTime={ev.at}>
-                      Day {dayNumber(ev.at, events[0].at)} · {formatSimTime(ev.at)}
+                      Day {dayNumber(ev.at, start)} · {formatSimTime(ev.at)}
                     </time>
                   </div>
                   <p className="mt-1 text-sm leading-relaxed text-slate-800">{ev.text}</p>
