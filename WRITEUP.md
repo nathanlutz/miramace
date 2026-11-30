@@ -47,9 +47,10 @@ moves the case's clock to its due time, and runs its handler. Every handler has 
 **Where AI sits, and where I kept it out.** Claude talks and reads, only through `llm.py`. It never
 decides what happens next or when. It never judges the billing code: that's a string comparison,
 and it runs even if Claude's label disagrees. It never decides whether a supplier qualifies (all
-four answers must be "yes") or whether to escalate. Mira may never quote a dollar figure. Those are
-the decisions where a wrong answer costs Eleanor money or time, so they're plain code, covered by
-**29 tests that stub Claude out and run offline in under a second**.
+four answers must be "yes") or whether to escalate. It never does the money: code works out
+Eleanor's share from Medicare's approved amount and her remaining deductible, and Mira may quote
+only those figures. Those are the decisions where a wrong answer costs Eleanor money or time, so
+they're plain code, covered by **34 tests that stub Claude out and run offline in under a second**.
 
 **Escalation is explicit and rare.** Each trigger is one named `case.escalate(...)` line, for
 example: the order is refused or unreadable, five office calls without a usable order, no
@@ -74,9 +75,9 @@ errors:
 - **Real voice.** Calls are text between two Claude conversations. The boundary is one function
   (`phone.call`), but phone menus, voicemail and inbound callbacks aren't modelled.
 - **Real fax and data.** "Faxing" is the office saying so, and receipt is verified on the next
-  supplier call. There's no lookup of Medicare's published price for K0001 (the DMEPOS fee
-  schedule), so Mira can't give Eleanor an estimate; that's the change that would help her most.
-  There's also no supplier-enrollment check: the directory is taken as given.
+  supplier call. Medicare's approved amount for K0001 and Eleanor's remaining deductible are
+  made-up numbers standing in for the fee schedule and Medicare's eligibility check, though the
+  arithmetic on them is real. There's no supplier-enrollment check: the directory is taken as given.
 - **Rental vs. purchase.** Manual wheelchairs can be rented month by month (capped rental). I
   treat delivery as a single event.
 - **Production plumbing.** No auth, no database, one process-wide lock, one case, no business
@@ -93,8 +94,8 @@ every prompt change on a handful of runs. Without a harness, the next change is 
 **With two weeks:**
 1. **Real calls**: a telephony and voice-agent layer behind `phone.call`, including phone menus,
    voicemail and inbound calls.
-2. **Real data and integrations**: fee-schedule cost estimates, an enrollment check, and e-fax
-   with delivery receipts.
+2. **Real data and integrations**: the real fee schedule and eligibility check behind the cost
+   estimate, an enrollment check, and e-fax with delivery receipts.
 3. **Many patients**: Postgres with a lock per case, a worker queue, and an advocate console
    across cases.
 4. **Compliance groundwork**: agreements with each vendor that handles patient data, an audit

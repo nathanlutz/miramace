@@ -9,6 +9,7 @@ state survives restarts and is easy to inspect by hand.
 import csv
 import re
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -152,6 +153,27 @@ DeliveryStatus = Literal[
 ]
 
 
+class CostEstimate(BaseModel):
+    """What the patient will owe, worked out in code from Medicare's numbers."""
+
+    approved_amount: Decimal  # what Medicare allows for the item
+    deductible_remaining: Decimal  # how much of this year's Part B deductible she still has to pay
+    patient_share: Decimal  # what she owes: the rest of her deductible, then 20% of what's left
+
+    def as_sentence(self) -> str:
+        """Every figure needed to explain it, so nobody has to do arithmetic on a call."""
+        deductible_part = min(self.approved_amount, self.deductible_remaining)
+        rest = self.approved_amount - deductible_part
+        coinsurance = self.patient_share - deductible_part
+        return (
+            f"about ${self.patient_share:,.2f} in total: ${deductible_part:,.2f} to finish this year's "
+            f"Part B deductible, plus ${coinsurance:,.2f} (20% of the remaining ${rest:,.2f} of the "
+            f"${self.approved_amount:,.2f} Medicare-approved amount). Where these come from: Medicare's "
+            f"records show ${self.deductible_remaining:,.2f} of her Part B deductible is still unpaid this "
+            f"year, and ${self.approved_amount:,.2f} is Medicare's set price for this wheelchair"
+        )
+
+
 class Task(BaseModel):
     """A piece of work the engine will do once the case's clock reaches `due`."""
 
@@ -186,6 +208,7 @@ class Case(BaseModel):
     patient_missed_calls: int = 0  # unanswered calls in a row; reset when she picks up
     supplier_told_to_patient: str | None = None  # the supplier we last told her about
     delivery_preference: str | None = None  # when she'd like it delivered, in her words
+    cost_estimate: CostEstimate | None = None  # what she'll owe; worked out before we call her
     escalations: list[Escalation] = []  # the care advocate's inbox for this case
     chosen_supplier: str | None = None  # id of the supplier we're handing off to
     delivery_status: DeliveryStatus = "not_started"

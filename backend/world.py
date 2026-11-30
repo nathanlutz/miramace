@@ -7,8 +7,29 @@ demo exercises them on purpose. Claude plays each persona (see phone.py); our
 side of the call never sees these instructions.
 """
 
+from decimal import Decimal
+
 from case import Supplier
 from phone import Persona
+
+
+# ---------------------------------------------------------------------------
+# Medicare lookups. A real system would get the approved amount from Medicare's
+# published DMEPOS fee schedule (by billing code and state), and how much of her
+# Part B deductible is left from Medicare's eligibility check (HETS), using her
+# Medicare number. These numbers are MADE UP.
+# ---------------------------------------------------------------------------
+
+MEDICARE_APPROVED_AMOUNT = {"K0001": Decimal("400.00")}  # what Medicare allows for the item
+DEDUCTIBLE_REMAINING = {"1EG4-TE5-MK73": Decimal("57.00")}  # Eleanor has paid most of hers this year
+
+
+def medicare_approved_amount(hcpcs_code: str) -> Decimal | None:
+    return MEDICARE_APPROVED_AMOUNT.get(hcpcs_code)
+
+
+def part_b_deductible_remaining(medicare_number: str | None) -> Decimal | None:
+    return DEDUCTIBLE_REMAINING.get(medicare_number or "")
 
 
 def pcp_front_desk(attempt: int) -> Persona:
@@ -179,12 +200,12 @@ def patient(attempt: int, topic: str = "plan", scenario: str = "as_written") -> 
 
 PATIENT_PLAN = """\
 You assumed Medicare would pay for all of it. When you hear you'll owe something,
-you get worried and ask how much that is in dollars. If the caller explains it
-clearly (the yearly Part B deductible if you haven't met it, plus 20% of the
-Medicare-approved amount, with the supplier confirming the exact amount before
-delivery) you're OK going ahead: knowing you'll hear the number before anything
-arrives, and can still say no then, is enough for you. If they're vague, stay
-worried and say so.
+you get worried and ask how much that is in dollars. You don't remember how much
+of your Part B deductible you've paid this year. If the caller gives you a clear
+figure (around $125) and explains how it's made up, you're relieved: that's
+manageable for you, and knowing the supplier will confirm the exact amount before
+delivery is enough. Say yes, go ahead. If they're vague or can't give you a figure,
+stay worried and say so.
 
 You're happy with the plan. Mornings are best for delivery; you have physical
 therapy Tuesday and Thursday afternoons."""

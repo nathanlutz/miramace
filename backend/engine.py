@@ -12,11 +12,12 @@ was said), never to decide what happens next.
 
 import re
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 import llm
 import phone
 import world
-from case import Case, Supplier, Task, TaskKind
+from case import Case, CostEstimate, Supplier, Task, TaskKind
 from readers import (
     READ_BOOKING_CALL,
     READ_DELIVERY_CHECK_CALL,
@@ -288,9 +289,35 @@ def call_patient_when_ready(case: Case) -> None:
         case.schedule("call_patient")
 
 
+def estimate_cost(approved: Decimal, deductible_remaining: Decimal) -> CostEstimate:
+    """Her share under Part B with assignment and no supplemental plan. Plain arithmetic, no AI.
+
+    She pays what's left of her deductible first (up to the full amount), then 20%
+    of whatever remains.
+    """
+    toward_deductible = min(approved, deductible_remaining)
+    share = toward_deductible + (approved - toward_deductible) * Decimal("0.20")
+    return CostEstimate(
+        approved_amount=approved,
+        deductible_remaining=deductible_remaining,
+        patient_share=share.quantize(Decimal("0.01")),
+    )
+
+
+def cost_facts(case: Case) -> str:
+    """The cost lines for Mira's facts: our estimate, or a plain 'we don't know'."""
+    if case.cost_estimate is None:
+        return "- Her cost: we don't have an estimate; the supplier will confirm it\n"
+    return f"- Her estimated share: {case.cost_estimate.as_sentence()}\n"
+
+
 def call_patient(case: Case) -> None:
     supplier = next(s for s in case.suppliers if s.status == "can_serve")  # our first choice
     attempt = case.calls_to("patient") + 1
+    approved = world.medicare_approved_amount(case.equipment.hcpcs_code)
+    deductible_left = world.part_b_deductible_remaining(case.patient.medicare_number)
+    if approved is not None and deductible_left is not None and case.cost_estimate is None:
+        case.cost_estimate = estimate_cost(approved, deductible_left)
     transcript = phone.call(
         persona=world.patient(attempt, scenario=case.scenario),
         today=today(case),
@@ -298,10 +325,12 @@ def call_patient(case: Case) -> None:
             "Tell the patient the plan and make sure she's comfortable with it: "
             f"(1) {case.pcp.name} signed the order for her wheelchair. "
             f"(2) {supplier.name} will deliver it. "
-            "(3) What she'll owe: Medicare Part B pays 80% after the yearly Part B deductible. "
-            "She has no supplemental plan, so she owes the deductible (if not met yet) plus 20% "
-            "of the Medicare-approved amount. The supplier will confirm the exact amount before "
-            "delivery. NEVER guess a dollar figure, range or ballpark. "
+            "(3) What she'll owe: Medicare Part B pays 80% of the approved amount after the yearly "
+            "Part B deductible, and she has no supplemental plan. Give her our estimate from the facts "
+            "and explain how it's made up, and that the supplier will confirm the exact amount before "
+            "delivery. Use ONLY the figures in the facts: never work out, round or guess any other "
+            "number. If she has questions only the supplier can answer, tell her the supplier will "
+            "call her: never ask her to call them herself. "
             "(4) Confirm her delivery address and ask which days and times work for delivery. "
             "Don't promise a delivery date: the supplier will call her to confirm one. "
             "(5) Before ending, ask her plainly whether she's happy to go ahead with this plan."
@@ -311,6 +340,8 @@ def call_patient(case: Case) -> None:
             f"- Address on file: {case.patient.address}\n"
             f"- Equipment: {case.equipment.description} ({case.equipment.hcpcs_code})\n"
             f"- Supplier: {supplier.name}, phone {supplier.phone}. What they told us: {supplier.note}\n"
+            + cost_facts(case)
+            + 
             f"- Our callback number, for her to reach us: {OUR_CALLBACK_NUMBER}"
         ),
     )
@@ -517,11 +548,14 @@ def update_patient(case: Case) -> None:
             + f"(2) delivery is set for {case.delivery_date or 'a date the supplier will confirm'}: check "
             "that works for her. If it doesn't, ask which day would, and tell her WE will arrange it with "
             "the supplier and call her back. Never ask her to call the supplier herself. (3) Check the "
-            "supplier has talked her through exactly what she'll owe. NEVER guess a dollar figure."
+            "supplier has talked her through exactly what she'll owe. If money comes up, use only the "
+            "estimate in the facts."
         ),
         facts=(
             f"- Patient: {case.patient.name}, {case.patient.address}\n"
             f"- Supplier: {supplier.name}, phone {supplier.phone}\n"
+            + cost_facts(case)
+            + 
             f"- Delivery date from the supplier: {case.delivery_date or 'not given'}\n"
             f"- Her delivery preference: {case.delivery_preference or 'not stated'}\n"
             f"- Our callback number, for her to reach us: {OUR_CALLBACK_NUMBER}"

@@ -33,6 +33,7 @@ type Case = {
   order_code: string | null;
   patient_status: PatientStatus;
   delivery_preference: string | null;
+  cost_estimate: { approved_amount: string; deductible_remaining: string; patient_share: string } | null;
   escalations: Escalation[];
   chosen_supplier: string | null;
   delivery_status: DeliveryStatus;
@@ -438,6 +439,19 @@ function CaseCard({
           </span>
           {c.delivery_preference && (
             <span className="mt-1 block text-xs text-slate-500">Delivery: {c.delivery_preference}</span>
+          )}
+        </Field>
+        <Field label="Her cost (estimate)">
+          {c.cost_estimate ? (
+            <>
+              <span className="font-semibold">${Number(c.cost_estimate.patient_share).toFixed(2)}</span>
+              <span className="block text-xs text-slate-500">
+                ${Number(c.cost_estimate.deductible_remaining).toFixed(2)} left on her deductible + 20% of the rest of $
+                {Number(c.cost_estimate.approved_amount).toFixed(2)} (Medicare-approved)
+              </span>
+            </>
+          ) : (
+            <span className="text-xs text-slate-400">Worked out before we call her</span>
           )}
         </Field>
         <Field label="Written order">

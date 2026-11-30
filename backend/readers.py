@@ -105,7 +105,10 @@ for her wheelchair: which supplier will deliver it, and what she'll owe.
 First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
 
 Then, judging only by what she said:
-- agrees_to_plan: is she OK going ahead with this supplier and plan?
+- agrees_to_plan: is she OK going ahead with this supplier and plan? "no" only if she
+  says she doesn't want it. If she wants to check something before deciding, that's
+  "unclear". A yes with a condition that's already part of the plan (like hearing
+  the exact amount from the supplier first) is "yes".
 - understands_cost: by the end of the call, does she understand how her share works
   (the deductible if not met, plus 20%, with the exact amount coming from the
   supplier)? Being a bit uneasy until she hears the exact figure is normal and

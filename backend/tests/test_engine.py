@@ -8,6 +8,7 @@ any other code, offline, for free, in milliseconds.
 """
 
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -339,3 +340,34 @@ def test_hard_to_reach_scenario_escalates_then_resumes_after_the_advocate(case, 
     case.tasks = []
     engine.call_patient(case)  # the retry: by now she picks up
     assert case.patient_status == "agreed"
+
+
+# ---------------------------------------------------------------------------
+# What she'll owe: worked out in code, never by Claude
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "approved, deductible_left, share",
+    [
+        ("400.00", "57.00", "125.60"),  # the rest of the deductible, then 20% of what's left
+        ("400.00", "0.00", "80.00"),  # deductible already met: just the 20%
+        ("400.00", "257.00", "285.60"),  # none of the deductible paid yet
+        ("200.00", "257.00", "200.00"),  # deductible bigger than the item: she pays it all
+    ],
+)
+def test_cost_estimate(approved, deductible_left, share):
+    estimate = engine.estimate_cost(Decimal(approved), Decimal(deductible_left))
+    assert estimate.patient_share == Decimal(share)
+
+
+def test_patient_call_works_out_her_cost_before_calling(case, world):
+    world.outcomes = [
+        PatientCallOutcome(
+            summary="(stub)", agrees_to_plan="yes", understands_cost="yes", delivery_preference=None, concerns=None
+        )
+    ]
+    case.order_status, case.suppliers[0].status = "signed", "can_serve"
+    engine.call_patient(case)
+    assert case.cost_estimate is not None
+    assert case.cost_estimate.patient_share == Decimal("125.60")

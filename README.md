@@ -33,7 +33,7 @@ Open http://localhost:5173.
    | The order is wrong | The signed order says **K0003**. A code check catches it; the office corrects it |
    | The supplier can't serve her | Not taking new patients, out of stock, no answer: move to the next supplier |
    | The patient goes quiet | Eleanor misses the first call; we try again 3 hours later |
-   | Confused about what she owes | Mira explains the deductible + 20%, never guessing a dollar figure |
+   | Confused about what she owes | Mira gives her a real estimate ($125.60) and how it's made up, using only figures the code worked out |
    | Says yes, then goes silent | Northside agrees, then stops answering: dropped after 2 missed calls, backup booked |
 
    It ends with **Case complete. No care advocate was needed.**
@@ -60,7 +60,7 @@ backend/
   readers.py   what Claude fills in after each call (schemas + instructions; structured outputs)
   llm.py       the only file that talks to Claude
   world.py     MOCK: the doctor's office, the 12 suppliers and Eleanor, each played by Claude
-  tests/       29 tests of the decisions, with Claude and the phone stubbed out
+  tests/       34 tests of the decisions, with Claude and the phone stubbed out
 frontend/      React + TypeScript + Vite + Tailwind (one page)
 ```
 
@@ -79,6 +79,7 @@ cd backend && uv run pytest
 | Every Claude call (our caller, the people it calls, the reading of each call) | The phone line: both sides are text, played by Claude |
 | The decisions, retries and escalations | Everyone outside our system: personas with scripted behaviour (`world.py`) |
 | The supplier directory from the take-home | Faxing: the office *says* it faxed; the supplier confirms receipt on a later call |
+| The cost arithmetic (deductible first, then 20%) | Medicare's numbers: the approved amount for K0001 (fee schedule) and how much of her deductible is left (eligibility check). Made-up values in `world.py` |
 | | Time: a simulated clock per case, so days pass in seconds |
 | | Intake details the take-home didn't list but any real intake captures: date of birth, phone, address, Medicare number, and a signed release letting the care team act for her. They're marked `ASSUMED` in `case.py`; the values are made up (the Medicare number is CMS's published example) |
 
