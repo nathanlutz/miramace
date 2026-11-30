@@ -25,6 +25,9 @@ ORDER_FOLLOW_UP_AFTER = timedelta(days=2)
 # If the call got nowhere (no request taken), try again sooner.
 ORDER_RETRY_AFTER = timedelta(days=1)
 
+# Our care team's phone line, for people to call us back. (A made-up number.)
+OUR_CALLBACK_NUMBER = "(312) 555-0100"
+
 
 # ---------------------------------------------------------------------------
 # Running tasks
@@ -69,7 +72,8 @@ def request_order(case: Case) -> None:
             f"- Equipment: {case.equipment.description}, billing code {case.equipment.hcpcs_code}\n"
             f"- {case.pcp.name} saw her recently and noted a verbal order in her chart\n"
             f"- Medicare needs the signed written order before it will pay\n"
-            f"- This is call #{attempt} to the office about this order"
+            f"- This is call #{attempt} to the office about this order\n"
+            f"- Our callback number: {OUR_CALLBACK_NUMBER}"
         ),
     )
     case.record_call("pcp", transcript, f"Called {case.pcp.practice} about the written order (call #{attempt}).")
@@ -111,22 +115,31 @@ def check_order(case: Case) -> None:
 class OrderCallOutcome(BaseModel):
     """What a call to the PCP's office told us about the written order."""
 
-    order: Literal["signed", "waiting_for_signature", "nothing_on_file", "refused", "unclear"]
+    # The summary comes first on purpose: Claude writes out what was said,
+    # then picks the label, so the label follows from the facts.
     summary: str
+    order: Literal["signed", "waiting_for_signature", "nothing_on_file", "refused", "unclear"]
 
 
 READ_ORDER_CALL = """\
 You are reading the transcript of a call we made to a doctor's office about a
-patient's signed written order for medical equipment. Report where the order stands:
+patient's signed written order for medical equipment.
+
+First, `summary`: one plain sentence for the case timeline saying what the office
+told us, and what (if anything) they did about the order on this call.
+
+Then, `order`: where the order stands *at the end of the call*:
 
 - signed: the office says the doctor has signed the written order
-- waiting_for_signature: the office has the request and it's waiting for the doctor
-- nothing_on_file: the office has no request and did not take one on this call
+- waiting_for_signature: the request is now with the doctor to sign. This includes
+  when the office had nothing on file but took the request down on this call.
+- nothing_on_file: at the end of the call the office still has no request: they
+  didn't find one and didn't take one
 - refused: the office or doctor won't issue the order
 - unclear: the call doesn't say, or the office contradicted itself
 
-Judge only by what the office said, not by what we hoped. For `summary`, write one
-plain sentence for the case timeline about what the office told us."""
+Judge only by what the office said, not by what we hoped. The label must agree
+with your summary."""
 
 
 HANDLERS = {

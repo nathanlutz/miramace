@@ -75,9 +75,8 @@ case_lock = threading.Lock()
 
 
 def open_eleanor_case() -> Case:
-    """Start Eleanor's case from intake and do whatever is due right away."""
+    """Start Eleanor's case from intake. Nothing runs until time moves forward."""
     case = eleanor_case()
-    engine.run_until(case, case.now)
     save_case(case)
     return case
 

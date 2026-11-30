@@ -30,5 +30,8 @@ yet, say to call back with it and you'll send it the same day."""
 
     return Persona(
         name="Maria, front desk at Sunrise Family Medicine (Dr. Sarah Chen's office)",
-        instructions=f"You're busy but friendly.\n\n{behaviour}",
+        instructions=(
+            "You're busy but friendly. You can pull up Eleanor's chart by her name alone, "
+            f"so don't ask for her date of birth or address.\n\n{behaviour}"
+        ),
     )

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0011 · Fix the first PCP call; the case now starts clean</title>
+<meta name="change-number" content="11">
+<meta name="change-title" content="Fix the first PCP call; the case now starts clean">
+<meta name="change-date" content="2026-11-29">
+<meta name="change-stats" content="3 files · +25 −10">
+<meta name="change-summary" content="Two problems showed up in the first real run. The first call to Dr. Chen&#x27;s office was being read as &quot;nothing on file&quot;, so the system scheduled a pointless call for the next day. Separately, resetting the case placed t…">
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --subtle: #f6f8fa;
+  --accent: #0969da;
+  --add-bg: #dafbe1; --add-num: #ccffd8; --add-x: #abf2bc; --add-fg: #1a7f37;
+  --del-bg: #ffebe9; --del-num: #ffd7d5; --del-x: #ff818266; --del-fg: #d1242f;
+  --hunk-bg: #ddf4ff; --hunk-fg: #59636e; --code: #eff1f3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+    --accent: #4493f8;
+    --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+    --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+    --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+  --accent: #4493f8;
+  --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+  --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+  --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .code, .path { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 16px 64px; }
+.crumbs { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+.crumbs span { margin: 0 4px; }
+
+.page-head { border: 1px solid var(--border); border-radius: 6px; padding: 20px 24px; margin-bottom: 16px; }
+.eyebrow { font-size: 12px; color: var(--muted); }
+h1 { font-size: 24px; font-weight: 600; margin: 4px 0 12px; letter-spacing: -0.01em; }
+.summary { max-width: 860px; }
+.summary h2 { font-size: 15px; font-weight: 600; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.summary p { margin: 0 0 10px; }
+.summary ul { margin: 0 0 10px; padding-left: 22px; }
+.summary li { margin: 3px 0; }
+.summary code { font-size: 85%; background: var(--code); padding: 0.15em 0.4em; border-radius: 6px; }
+
+.toc { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; overflow: hidden; }
+.toc-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--subtle); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.toc ul { list-style: none; margin: 0; padding: 6px 0; }
+.toc li { display: flex; align-items: center; gap: 12px; padding: 4px 16px; }
+.toc li a { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; color: var(--fg); }
+.toc li a .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.spacer { flex: 1; }
+.btn { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; }
+.btn:hover { background: var(--subtle); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #bf8700; }
+.dot.added { background: var(--add-fg); } .dot.deleted { background: var(--del-fg); } .dot.renamed { background: var(--accent); }
+
+.stat { font-size: 12px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.stat .a { color: var(--add-fg); } .stat .d { color: var(--del-fg); }
+.blocks { display: inline-flex; gap: 1px; margin-left: 2px; }
+.blocks i { width: 8px; height: 8px; border-radius: 1px; background: var(--border); }
+.blocks i.g { background: var(--add-fg); } .blocks i.r { background: var(--del-fg); }
+
+.file { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; }
+.file-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; background: var(--subtle); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; cursor: pointer; }
+.file.closed .file-head { border-bottom: none; border-radius: 6px; }
+.file.closed .file-body { display: none; }
+.file .path { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.chev { background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 4px; }
+.chev svg { fill: currentColor; transition: transform .12s; }
+.file.closed .chev svg { transform: rotate(-90deg); }
+.badge { font-size: 11px; font-weight: 500; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.badge.added { color: var(--add-fg); border-color: currentColor; }
+.badge.deleted { color: var(--del-fg); border-color: currentColor; }
+.viewed { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--bg); cursor: pointer; white-space: nowrap; }
+
+.scroll { overflow-x: auto; }
+table.diff { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 20px; }
+.diff td { padding: 0; vertical-align: top; }
+.diff .num { width: 1%; min-width: 50px; padding: 0 10px; text-align: right; color: var(--muted); user-select: none; }
+.diff .num::before { content: attr(data-n); }
+.diff .code { padding: 0 16px 0 0; white-space: pre; }
+.diff .sign { display: inline-block; width: 22px; text-align: center; user-select: none; color: var(--muted); }
+.diff tr.add .code { background: var(--add-bg); } .diff tr.add .num { background: var(--add-num); }
+.diff tr.del .code { background: var(--del-bg); } .diff tr.del .num { background: var(--del-num); }
+.diff tr.add .sign { color: var(--add-fg); } .diff tr.del .sign { color: var(--del-fg); }
+.diff tr.add .x { background: var(--add-x); border-radius: 2px; }
+.diff tr.del .x { background: var(--del-x); border-radius: 2px; }
+.diff tr.hunk td { background: var(--hunk-bg); color: var(--hunk-fg); }
+.diff tr.hunk .code { padding: 4px 16px 4px 10px; }
+.diff tr.note .code { color: var(--muted); font-style: italic; padding-left: 10px; }
+.notice { padding: 14px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+.link { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+.link:hover { text-decoration: underline; }
+
+ul.index { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+ul.index li { padding: 14px 16px; border-top: 1px solid var(--border); }
+ul.index li:first-child { border-top: 0; }
+ul.index a { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; color: var(--fg); }
+ul.index a:hover .t { color: var(--accent); }
+ul.index .num { font-family: ui-monospace, monospace; color: var(--muted); grid-row: span 2; padding-top: 1px; }
+ul.index .t { font-weight: 600; font-size: 15px; }
+ul.index .s { color: var(--muted); font-size: 13px; }
+ul.index .meta { display: block; margin-left: 48px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+ul.index .empty { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .page-head { padding: 16px; }
+  h1 { font-size: 20px; }
+  .file-head { flex-wrap: wrap; }
+  .file-head .stat { order: 3; }
+  .diff .num { min-width: 36px; padding: 0 6px; }
+  ul.index .meta { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="crumbs"><a href="index.html">All changes</a> <span>/</span> 0011</nav>
+  <header class="page-head">
+    <div class="eyebrow">Change 0011 · 2026-11-29 · on top of f5aaee0</div>
+    <h1>Fix the first PCP call; the case now starts clean</h1>
+    <div class="summary"><p>Two problems showed up in the first real run. The <strong>first call to Dr. Chen&#x27;s office was being read as &quot;nothing on file&quot;</strong>, so the system scheduled a pointless call for the next day. Separately, <strong>resetting the case placed that call immediately</strong>, making reset slow and the starting point confusing.</p>
+<h2>What was really going wrong with the call</h2>
+<p>Reading the transcript showed Claude&#x27;s reading was mostly *right*: the call itself had failed. Maria wouldn&#x27;t file the request without Eleanor&#x27;s <strong>date of birth</strong>, which intake never captured, and our caller had <strong>no callback number</strong> to leave. So the request was only half-taken, and Claude&#x27;s reading of it varied between labels: 3 of 6 re-reads of that same transcript said <code>nothing_on_file</code>, 2 said <code>waiting_for_signature</code>, 1 said <code>unclear</code>.</p>
+<h2>Fixes</h2>
+<ul><li><code>world.py</code> (mock): Maria pulls up the chart <strong>by name</strong>. Making up a date of birth would mean inventing patient data the take-home didn&#x27;t give us.</li><li><code>engine.py</code>: the caller&#x27;s facts include <code>OUR_CALLBACK_NUMBER</code>, a made-up number for our care team.</li><li><code>engine.py</code>: <code>OrderCallOutcome</code> lists <strong><code>summary</code> before <code>order</code></strong>. Claude fills fields in order, so it now writes out what was said first and picks the label second, so the label follows from the facts. The definitions also spell out the tricky case: *&quot;nothing on file, but took the request on this call&quot;* counts as <code>waiting_for_signature</code>. The instructions end with &quot;the label must agree with your summary.&quot;</li><li>Re-tested: 3 out of 3 fresh runs end in <code>requested</code> with &quot;Checking back in 2 days.&quot;</li></ul>
+<h2>The case now starts clean</h2>
+<ul><li><code>main.py</code>: <code>open_eleanor_case</code> no longer runs the engine. A reset leaves just &quot;Case opened from intake&quot;, with <strong>Request the written order: due now</strong> under *Up next*. Your first click on <strong>+1 hour / +1 day</strong> makes the call, so you see the system take its first step. Reset went from about 10 seconds to instant.</li></ul></div>
+  </header>
+
+  <section class="toc">
+    <div class="toc-head">
+      <strong>3 files changed</strong>
+      <span class="stat"><span class="a">+25</span> <span class="d">−10</span></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-all="open">Expand all</button>
+      <button type="button" class="btn" data-all="close">Collapse all</button>
+    </div>
+    <ul><li><a href="#file-0"><span class="dot modified"></span><span class="path">backend/engine.py</span></a><span class="stat"><span class="a">+20</span> <span class="d">−7</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span></li><li><a href="#file-1"><span class="dot modified"></span><span class="path">backend/main.py</span></a><span class="stat"><span class="a">+1</span> <span class="d">−2</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span></li><li><a href="#file-2"><span class="dot modified"></span><span class="path">backend/world.py</span></a><span class="stat"><span class="a">+4</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span></li></ul>
+  </section>
+
+  
+<section class="file" id="file-0" data-path="backend/engine.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+20</span> <span class="d">−7</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span>
+    <span class="path">backend/engine.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -24,8 +24,11 @@ from case import Case, Task</td></tr><tr class="ctx"><td class="num" data-n="24"></td><td class="num" data-n="24"></td><td class="code"><span class="sign"> </span>ORDER_FOLLOW_UP_AFTER = timedelta(days=2)</td></tr><tr class="ctx"><td class="num" data-n="25"></td><td class="num" data-n="25"></td><td class="code"><span class="sign"> </span># If the call got nowhere (no request taken), try again sooner.</td></tr><tr class="ctx"><td class="num" data-n="26"></td><td class="num" data-n="26"></td><td class="code"><span class="sign"> </span>ORDER_RETRY_AFTER = timedelta(days=1)</td></tr><tr class="ctx"><td class="num" data-n="27"></td><td class="num" data-n="27"></td><td class="code"><span class="sign"> </span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="28"></td><td class="code"><span class="sign">+</span># Our care team&#x27;s phone line, for people to call us back. (A made-up number.)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="29"></td><td class="code"><span class="sign">+</span>OUR_CALLBACK_NUMBER = &quot;(312) 555-0100&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="30"></td><td class="code"><span class="sign">+</span></td></tr><tr class="ctx"><td class="num" data-n="28"></td><td class="num" data-n="31"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="29"></td><td class="num" data-n="32"></td><td class="code"><span class="sign"> </span># ---------------------------------------------------------------------------</td></tr><tr class="ctx"><td class="num" data-n="30"></td><td class="num" data-n="33"></td><td class="code"><span class="sign"> </span># Running tasks</td></tr><tr class="ctx"><td class="num" data-n="31"></td><td class="num" data-n="34"></td><td class="code"><span class="sign"> </span># ---------------------------------------------------------------------------</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -68,9 +71,10 @@ def request_order(case: Case) -&gt; None:</td></tr><tr class="ctx"><td class="num" data-n="68"></td><td class="num" data-n="71"></td><td class="code"><span class="sign"> </span>            f&quot;- Patient: {case.patient.name}, age {case.patient.age}, {case.patient.insurance}\n&quot;</td></tr><tr class="ctx"><td class="num" data-n="69"></td><td class="num" data-n="72"></td><td class="code"><span class="sign"> </span>            f&quot;- Equipment: {case.equipment.description}, billing code {case.equipment.hcpcs_code}\n&quot;</td></tr><tr class="ctx"><td class="num" data-n="70"></td><td class="num" data-n="73"></td><td class="code"><span class="sign"> </span>            f&quot;- {case.pcp.name} saw her recently and noted a verbal order in her chart\n&quot;</td></tr><tr class="ctx"><td class="num" data-n="71"></td><td class="num" data-n="74"></td><td class="code"><span class="sign"> </span>            f&quot;- Medicare needs the signed written order before it will pay\n&quot;</td></tr><tr class="del"><td class="num" data-n="72"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>            f&quot;- This is call #{attempt} to the office about this order&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="75"></td><td class="code"><span class="sign">+</span>            f&quot;- This is call #{attempt} to the office about this order<span class="x">\n</span>&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="76"></td><td class="code"><span class="sign">+</span>            f&quot;- Our callback number: {OUR_CALLBACK_NUMBER}&quot;</td></tr><tr class="ctx"><td class="num" data-n="73"></td><td class="num" data-n="77"></td><td class="code"><span class="sign"> </span>        ),</td></tr><tr class="ctx"><td class="num" data-n="74"></td><td class="num" data-n="78"></td><td class="code"><span class="sign"> </span>    )</td></tr><tr class="ctx"><td class="num" data-n="75"></td><td class="num" data-n="79"></td><td class="code"><span class="sign"> </span>    case.record_call(&quot;pcp&quot;, transcript, f&quot;Called {case.pcp.practice} about the written order (call #{attempt}).&quot;)</td></tr><tr class="ctx"><td class="num" data-n="76"></td><td class="num" data-n="80"></td><td class="code"><span class="sign"> </span></td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -110,24 +114,33 @@ def check_order(case: Case) -&gt; None:</td></tr><tr class="ctx"><td class="num" data-n="110"></td><td class="num" data-n="114"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="111"></td><td class="num" data-n="115"></td><td class="code"><span class="sign"> </span>class OrderCallOutcome(BaseModel):</td></tr><tr class="ctx"><td class="num" data-n="112"></td><td class="num" data-n="116"></td><td class="code"><span class="sign"> </span>    &quot;&quot;&quot;What a call to the PCP&#x27;s office told us about the written order.&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="113"></td><td class="num" data-n="117"></td><td class="code"><span class="sign"> </span></td></tr><tr class="del"><td class="num" data-n="114"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>    order: Literal[&quot;signed&quot;, &quot;waiting_for_signature&quot;, &quot;nothing_on_file&quot;, &quot;refused&quot;, &quot;unclear&quot;]</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="118"></td><td class="code"><span class="sign">+</span>    # The summary comes first on purpose: Claude writes out what was said,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="119"></td><td class="code"><span class="sign">+</span>    # then picks the label, so the label follows from the facts.</td></tr><tr class="ctx"><td class="num" data-n="115"></td><td class="num" data-n="120"></td><td class="code"><span class="sign"> </span>    summary: str</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="121"></td><td class="code"><span class="sign">+</span>    order: Literal[&quot;signed&quot;, &quot;waiting_for_signature&quot;, &quot;nothing_on_file&quot;, &quot;refused&quot;, &quot;unclear&quot;]</td></tr><tr class="ctx"><td class="num" data-n="116"></td><td class="num" data-n="122"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="117"></td><td class="num" data-n="123"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="118"></td><td class="num" data-n="124"></td><td class="code"><span class="sign"> </span>READ_ORDER_CALL = &quot;&quot;&quot;\</td></tr><tr class="ctx"><td class="num" data-n="119"></td><td class="num" data-n="125"></td><td class="code"><span class="sign"> </span>You are reading the transcript of a call we made to a doctor&#x27;s office about a</td></tr><tr class="del"><td class="num" data-n="120"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>patient&#x27;s signed written order for medical equipment.<span class="x"> Report where the order stands:</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="126"></td><td class="code"><span class="sign">+</span>patient&#x27;s signed written order for medical equipment.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="127"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="128"></td><td class="code"><span class="sign">+</span>First, `summary`: one plain sentence for the case timeline saying what the office</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="129"></td><td class="code"><span class="sign">+</span>told us, and what (if anything) they did about the order on this call.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="130"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="131"></td><td class="code"><span class="sign">+</span>Then, `order`: where the order stands *at the end of the call*:</td></tr><tr class="ctx"><td class="num" data-n="121"></td><td class="num" data-n="132"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="122"></td><td class="num" data-n="133"></td><td class="code"><span class="sign"> </span>- signed: the office says the doctor has signed the written order</td></tr><tr class="del"><td class="num" data-n="123"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>- waiting_for_signature: the <span class="x">office has the </span>request <span class="x">and</span> <span class="x">it&#x27;s</span> <span class="x">waiting for</span> the doctor</td></tr><tr class="del"><td class="num" data-n="124"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span><span class="x">- nothing_on_file:</span> the office <span class="x">has</span> <span class="x">no</span> request <span class="x">and did not take one</span> on this call</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="134"></td><td class="code"><span class="sign">+</span>- waiting_for_signature: the request <span class="x">is</span> <span class="x">now</span> <span class="x">with</span> the doctor<span class="x"> to sign. This includes</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="135"></td><td class="code"><span class="sign">+</span><span class="x">  when</span> the office <span class="x">had</span> <span class="x">nothing on file but took the</span> request <span class="x">down</span> on this call<span class="x">.</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="136"></td><td class="code"><span class="sign">+</span>- nothing_on_file: at the end of the call the office still has no request: they</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="137"></td><td class="code"><span class="sign">+</span>  didn&#x27;t find one and didn&#x27;t take one</td></tr><tr class="ctx"><td class="num" data-n="125"></td><td class="num" data-n="138"></td><td class="code"><span class="sign"> </span>- refused: the office or doctor won&#x27;t issue the order</td></tr><tr class="ctx"><td class="num" data-n="126"></td><td class="num" data-n="139"></td><td class="code"><span class="sign"> </span>- unclear: the call doesn&#x27;t say, or the office contradicted itself</td></tr><tr class="ctx"><td class="num" data-n="127"></td><td class="num" data-n="140"></td><td class="code"><span class="sign"> </span></td></tr><tr class="del"><td class="num" data-n="128"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>Judge only by what the office said, not by what we hoped. <span class="x">For</span> <span class="x">`summary`,</span> <span class="x">write</span> <span class="x">one</span></td></tr><tr class="del"><td class="num" data-n="129"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>plain sentence for the case timeline about what the office told us.&quot;&quot;&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="141"></td><td class="code"><span class="sign">+</span>Judge only by what the office said, not by what we hoped. <span class="x">The</span> <span class="x">label</span> <span class="x">must</span> <span class="x">agree</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="142"></td><td class="code"><span class="sign">+</span>with your summary.&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="130"></td><td class="num" data-n="143"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="131"></td><td class="num" data-n="144"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="132"></td><td class="num" data-n="145"></td><td class="code"><span class="sign"> </span>HANDLERS = {</td></tr><tr class="ctx"><td class="num" data-n="133"></td><td class="num" data-n="146"></td><td class="code"><span class="sign"> </span>    &quot;request_order&quot;: request_order,</td></tr></table></div></div>
+</section>
+<section class="file" id="file-1" data-path="backend/main.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+1</span> <span class="d">−2</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span>
+    <span class="path">backend/main.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -74,11 +74,10 @@ def set_model(request: ModelRequest) -&gt; dict:</td></tr><tr class="ctx"><td class="num" data-n="74"></td><td class="num" data-n="74"></td><td class="code"><span class="sign"> </span>case_lock = threading.Lock()</td></tr><tr class="ctx"><td class="num" data-n="75"></td><td class="num" data-n="75"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="76"></td><td class="num" data-n="76"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="77"></td><td class="num" data-n="77"></td><td class="code"><span class="sign"> </span>def open_eleanor_case() -&gt; Case:</td></tr><tr class="del"><td class="num" data-n="78"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>    &quot;&quot;&quot;Start Eleanor&#x27;s case from intake <span class="x">and</span> <span class="x">do</span> <span class="x">whatever</span> <span class="x">is</span> <span class="x">due</span> <span class="x">right away</span>.&quot;&quot;&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="78"></td><td class="code"><span class="sign">+</span>    &quot;&quot;&quot;Start Eleanor&#x27;s case from intake<span class="x">.</span> <span class="x">Nothing</span> <span class="x">runs</span> <span class="x">until</span> <span class="x">time</span> <span class="x">moves</span> <span class="x">forward</span>.&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="79"></td><td class="num" data-n="79"></td><td class="code"><span class="sign"> </span>    case = eleanor_case()</td></tr><tr class="del"><td class="num" data-n="80"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>    engine.run_until(case, case.now)</td></tr><tr class="ctx"><td class="num" data-n="81"></td><td class="num" data-n="80"></td><td class="code"><span class="sign"> </span>    save_case(case)</td></tr><tr class="ctx"><td class="num" data-n="82"></td><td class="num" data-n="81"></td><td class="code"><span class="sign"> </span>    return case</td></tr><tr class="ctx"><td class="num" data-n="83"></td><td class="num" data-n="82"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="84"></td><td class="num" data-n="83"></td><td class="code"><span class="sign"> </span></td></tr></table></div></div>
+</section>
+<section class="file" id="file-2" data-path="backend/world.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+4</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span>
+    <span class="path">backend/world.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -29,6 +29,9 @@ they&#x27;re using. Ask which supplier and their fax number; if they don&#x27;t have one</td></tr><tr class="ctx"><td class="num" data-n="29"></td><td class="num" data-n="29"></td><td class="code"><span class="sign"> </span>yet, say to call back with it and you&#x27;ll send it the same day.&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="30"></td><td class="num" data-n="30"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="31"></td><td class="num" data-n="31"></td><td class="code"><span class="sign"> </span>    return Persona(</td></tr><tr class="ctx"><td class="num" data-n="32"></td><td class="num" data-n="32"></td><td class="code"><span class="sign"> </span>        name=&quot;Maria, front desk at Sunrise Family Medicine (Dr. Sarah Chen&#x27;s office)&quot;,</td></tr><tr class="del"><td class="num" data-n="33"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>        instructions=f&quot;You&#x27;re busy but friendly.\n\n{behaviour}&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="33"></td><td class="code"><span class="sign">+</span>        instructions=(</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="34"></td><td class="code"><span class="sign">+</span>            &quot;You&#x27;re busy but friendly. You can pull up Eleanor&#x27;s chart by her name alone, &quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="35"></td><td class="code"><span class="sign">+</span>            f&quot;so don&#x27;t ask for her date of birth or address.\n\n{behaviour}&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="36"></td><td class="code"><span class="sign">+</span>        ),</td></tr><tr class="ctx"><td class="num" data-n="34"></td><td class="num" data-n="37"></td><td class="code"><span class="sign"> </span>    )</td></tr></table></div></div>
+</section>
+</div>
+<script>
+const key = (p) => 'viewed:' + location.pathname + ':' + p;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v ? localStorage.setItem(k, '1') : localStorage.removeItem(k); } catch {} },
+};
+function setOpen(file, open) {
+  file.classList.toggle('closed', !open);
+  file.querySelector('.chev').setAttribute('aria-expanded', String(open));
+}
+document.querySelectorAll('.file').forEach((file) => {
+  const box = file.querySelector('[data-viewed]');
+  if (store.get(key(file.dataset.path))) { box.checked = true; setOpen(file, false); }
+  file.querySelector('.file-head').addEventListener('click', (e) => {
+    if (e.target.closest('.viewed')) return;
+    setOpen(file, file.classList.contains('closed'));
+  });
+  box.addEventListener('change', () => {
+    store.set(key(file.dataset.path), box.checked);
+    setOpen(file, !box.checked);
+  });
+  const reveal = file.querySelector('[data-reveal]');
+  if (reveal) reveal.addEventListener('click', () => {
+    file.querySelector('.hidden-diff').hidden = false;
+    reveal.closest('.notice').remove();
+  });
+});
+document.querySelectorAll('[data-all]').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('.file').forEach((f) => setOpen(f, btn.dataset.all === 'open'));
+}));
+</script>
+</body>
+</html>
