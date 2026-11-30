@@ -1,0 +1,317 @@
+"""
+Tests for the decisions: what the system does with what it hears.
+
+Claude and the phone are stubbed out. Each test scripts what a call "said" (as
+the outcome Claude would have filled in) and checks what the engine decides.
+That's the point of keeping decisions in plain code: they can be tested like
+any other code, offline, for free, in milliseconds.
+"""
+
+from datetime import timedelta
+
+import pytest
+
+import engine
+import llm
+import phone
+from case import Turn, eleanor_case
+from readers import (
+    BookingCallOutcome,
+    DeliveryCheckCallOutcome,
+    OrderCallOutcome,
+    PatientCallOutcome,
+    SupplierCallOutcome,
+    SupplierCheckCallOutcome,
+)
+
+
+@pytest.fixture
+def world(monkeypatch):
+    """Stub out the outside world. Set `answers` and queue up `outcomes` per test."""
+
+    class Script:
+        answers = True  # does whoever we call pick up?
+        outcomes: list = []  # what Claude "reads" from each answered call, in order
+
+    script = Script()
+    monkeypatch.setattr(phone, "call", lambda **kw: [Turn(speaker="them", text="(stub)")] if script.answers else [])
+
+    def extract(schema, instructions, text):
+        outcome = script.outcomes.pop(0)
+        assert isinstance(outcome, schema), f"expected a {schema.__name__}, got {type(outcome).__name__}"
+        return outcome
+
+    monkeypatch.setattr(llm, "extract", extract)
+    return script
+
+
+@pytest.fixture
+def case():
+    """Eleanor's case, with nothing scheduled: each test sets up what it needs."""
+    c = eleanor_case()
+    c.tasks = []
+    return c
+
+
+def order_call(order, code=None):
+    return OrderCallOutcome(summary="(stub)", order=order, order_code=code)
+
+
+def supplier_call(new="yes", assignment="yes", stock="yes", delivers="yes"):
+    return SupplierCallOutcome(
+        summary="(stub)",
+        taking_new_medicare_patients=new,
+        accepts_assignment=assignment,
+        has_equipment_in_stock=stock,
+        delivers_to_patient=delivers,
+        earliest_delivery="Friday",
+    )
+
+
+def ready_for_handoff(case):
+    """Order signed, two suppliers able to serve, and Eleanor on board."""
+    case.order_status, case.order_code = "signed", "K0001"
+    case.suppliers[0].status = case.suppliers[1].status = "can_serve"
+    case.patient_status = "agreed"
+
+
+# ---------------------------------------------------------------------------
+# The clock and the runner
+# ---------------------------------------------------------------------------
+
+
+def test_tasks_run_at_their_due_time_even_when_skipping_ahead(case, world):
+    world.outcomes = [order_call("waiting_for_signature"), order_call("signed", "K0001")]
+    case.schedule("request_order")
+    engine.run_until(case, case.now + timedelta(days=7))
+
+    call_times = [call.at for call in case.calls]
+    assert call_times[1] - call_times[0] == engine.ORDER_FOLLOW_UP_AFTER
+
+
+def test_step_returns_false_when_nothing_is_left(case):
+    assert engine.step(case) is False
+
+
+# ---------------------------------------------------------------------------
+# The written order
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("heard", ["K0001", "k 0001", "K-0001", " k0001 "])
+def test_billing_code_is_compared_after_tidying(heard):
+    assert engine.normalize_code(heard) == "K0001"
+
+
+def test_wrong_billing_code_on_the_order_is_caught_and_corrected(case, world):
+    world.outcomes = [order_call("signed", "K0003"), order_call("signed", "K0001")]
+
+    engine.request_order(case)
+    assert case.order_status == "needs_correction"
+    assert case.order_code == "K0003"
+    assert [t.kind for t in case.tasks] == ["request_order"]
+
+    case.tasks = []
+    engine.request_order(case)
+    assert case.order_status == "signed"
+    assert case.order_code == "K0001"
+
+
+def test_wrong_code_is_caught_even_if_claude_reads_the_order_as_unsigned(case, world):
+    world.outcomes = [order_call("waiting_for_signature", "K0003")]
+    engine.request_order(case)
+    assert case.order_status == "needs_correction"
+
+
+def test_signed_without_a_code_read_back_is_not_trusted(case, world):
+    world.outcomes = [order_call("signed", None)]
+    engine.request_order(case)
+    assert case.order_status != "signed"
+    assert [t.kind for t in case.tasks] == ["request_order"]
+
+
+@pytest.mark.parametrize("order", ["refused", "unclear"])
+def test_refused_or_unclear_order_goes_to_an_advocate(case, world, order):
+    world.outcomes = [order_call(order)]
+    engine.request_order(case)
+    assert case.escalations[-1].resume == "request_order"
+    assert case.tasks == []
+
+
+def test_order_chase_stops_and_escalates_after_too_many_calls(case, world):
+    world.outcomes = [order_call("waiting_for_signature")] * engine.ORDER_MAX_CALLS
+    case.schedule("request_order")
+    engine.run_until(case, case.now + timedelta(days=60))
+
+    assert case.calls_to("pcp") == engine.ORDER_MAX_CALLS
+    assert len(case.escalations) == 1
+    assert case.tasks == []
+
+
+# ---------------------------------------------------------------------------
+# Suppliers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answers, expected",
+    [
+        ({}, "can_serve"),
+        ({"stock": "no"}, "cannot_serve"),
+        ({"assignment": "no"}, "cannot_serve"),
+        ({"new": "no", "stock": "unclear"}, "cannot_serve"),  # any clear "no" wins
+        ({"delivers": "unclear"}, "unclear"),
+    ],
+)
+def test_a_supplier_needs_a_yes_to_all_four_questions(case, world, answers, expected):
+    world.outcomes = [supplier_call(**answers)]
+    supplier = case.suppliers[0]
+    engine.call_supplier(case, supplier)
+    assert supplier.status == expected
+
+
+def test_supplier_calls_stop_once_two_can_serve(case, world):
+    world.outcomes = [supplier_call(stock="no"), supplier_call(), supplier_call()]
+    case.schedule("call_next_supplier")
+    engine.run_until(case, case.now + timedelta(days=1))
+
+    assert [s.status for s in case.suppliers[:4]] == ["cannot_serve", "can_serve", "can_serve", "not_called"]
+
+
+def test_no_supplier_at_all_goes_to_an_advocate(case, world):
+    world.outcomes = [supplier_call(stock="no")] * len(case.suppliers)
+    case.schedule("call_next_supplier")
+    engine.run_until(case, case.now + timedelta(days=2))
+    assert "none can serve" in case.escalations[-1].reason
+
+
+# ---------------------------------------------------------------------------
+# The patient
+# ---------------------------------------------------------------------------
+
+
+def test_patient_is_called_only_once_order_and_supplier_are_both_ready(case):
+    engine.call_patient_when_ready(case)
+    assert case.tasks == []
+
+    case.order_status = "signed"
+    engine.call_patient_when_ready(case)
+    assert case.tasks == []
+
+    case.suppliers[0].status = "can_serve"
+    engine.call_patient_when_ready(case)
+    engine.call_patient_when_ready(case)  # asking twice doesn't double-book
+    assert [t.kind for t in case.tasks] == ["call_patient"]
+
+
+def test_patient_who_never_answers_is_escalated_with_a_retry(case, world):
+    world.answers = False
+    case.order_status, case.suppliers[0].status = "signed", "can_serve"
+    case.schedule("call_patient")
+    engine.run_until(case, case.now + timedelta(days=2))
+
+    assert case.calls_to("patient") == engine.PATIENT_MAX_ATTEMPTS
+    assert case.escalations[-1].resume == "call_patient"
+
+
+def test_patient_confused_about_cost_goes_to_an_advocate_not_ahead(case, world):
+    world.outcomes = [
+        PatientCallOutcome(
+            summary="(stub)", agrees_to_plan="yes", understands_cost="no", delivery_preference=None, concerns="cost"
+        )
+    ]
+    case.order_status, case.suppliers[0].status = "signed", "can_serve"
+    engine.call_patient(case)
+
+    assert case.patient_status == "unclear"
+    assert case.chosen_supplier is None  # no handoff until she's on board
+    assert case.escalations[-1].resume == "call_patient"
+
+
+# ---------------------------------------------------------------------------
+# Handoff and delivery
+# ---------------------------------------------------------------------------
+
+
+def test_supplier_who_goes_silent_is_dropped_for_the_backup(case, world):
+    ready_for_handoff(case)
+    first, backup = case.suppliers[0], case.suppliers[1]
+    case.chosen_supplier, case.delivery_status = first.id, "order_sent"
+
+    world.answers = False
+    engine.confirm_with_supplier(case)  # first missed call: try again later
+    assert first.status == "can_serve"
+    assert [t.kind for t in case.tasks] == ["confirm_with_supplier"]
+
+    case.tasks = []
+    engine.confirm_with_supplier(case)  # second missed call: they've gone silent
+
+    assert first.status == "cannot_serve"
+    assert case.chosen_supplier == backup.id
+    assert [t.kind for t in case.tasks] == ["book_delivery"]
+
+
+def test_booking_without_a_fax_number_goes_to_an_advocate(case, world):
+    ready_for_handoff(case)
+    engine.start_handoff(case)
+    world.outcomes = [
+        BookingCallOutcome(summary="(stub)", will_deliver="yes", fax_number=None, will_call_patient="yes", delivery_date=None)
+    ]
+    case.tasks = []
+    engine.book_delivery(case)
+    assert case.escalations[-1].resume == "book_delivery"
+
+
+def test_supplier_copy_of_the_order_is_checked_for_the_right_code(case, world):
+    ready_for_handoff(case)
+    case.chosen_supplier, case.delivery_status = case.suppliers[0].id, "order_sent"
+    world.outcomes = [
+        SupplierCheckCallOutcome(
+            summary="(stub)", received_order="yes", order_code="K0003", talked_to_patient="yes", delivery_date="Friday"
+        )
+    ]
+    engine.confirm_with_supplier(case)
+    assert case.delivery_status == "order_sent"
+    assert "K0003" in case.escalations[-1].reason
+
+
+def test_unclear_receipt_is_escalated_rather_than_re_faxed(case, world):
+    ready_for_handoff(case)
+    case.chosen_supplier, case.delivery_status = case.suppliers[0].id, "order_sent"
+    world.outcomes = [
+        SupplierCheckCallOutcome(
+            summary="(stub)", received_order="unclear", order_code=None, talked_to_patient="no", delivery_date=None
+        )
+    ]
+    engine.confirm_with_supplier(case)
+    assert case.tasks == []
+    assert case.escalations[-1].resume == "confirm_with_supplier"
+
+
+def test_case_closes_only_when_delivered_without_a_problem(case, world):
+    ready_for_handoff(case)
+    case.chosen_supplier, case.delivery_status = case.suppliers[0].id, "confirmed"
+
+    world.outcomes = [DeliveryCheckCallOutcome(summary="(stub)", delivered="yes", problem="It's the wrong chair")]
+    engine.check_delivered(case)
+    assert case.delivery_status == "confirmed"
+    assert case.escalations
+
+    world.outcomes = [DeliveryCheckCallOutcome(summary="(stub)", delivered="yes", problem=None)]
+    engine.check_delivered(case)
+    assert case.delivery_status == "delivered"
+
+
+# ---------------------------------------------------------------------------
+# The care advocate
+# ---------------------------------------------------------------------------
+
+
+def test_resolving_an_escalation_retries_the_stuck_step_once(case):
+    case.escalate("Something needs a person", resume="call_patient")
+    case.resolve_escalation(0, "Called her; she's fine")
+
+    assert [t.kind for t in case.tasks] == ["call_patient"]
+    assert case.timeline[-1].actor == "advocate"
+    with pytest.raises(ValueError):
+        case.resolve_escalation(0, "again")

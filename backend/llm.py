@@ -5,6 +5,7 @@ Every Claude call in the system goes through here, so it's easy to see (and to
 show) exactly where AI sits, and everywhere else stays plain code.
 """
 
+from functools import cache
 from typing import TypeVar
 
 import anthropic
@@ -21,9 +22,16 @@ DEFAULT_MODEL = "claude-haiku-5-5"
 # The model every Claude call uses. The model picker in the UI changes it.
 current_model = DEFAULT_MODEL
 
-# Credentials come from the environment: ANTHROPIC_API_KEY if set,
-# otherwise the profile from `ant auth login`.
-client = anthropic.Anthropic()
+
+
+@cache
+def client() -> anthropic.Anthropic:
+    """The Claude client, created on first use (so code that never calls Claude needs no credentials).
+
+    Credentials come from the environment: ANTHROPIC_API_KEY if set, otherwise
+    the profile from `ant auth login`.
+    """
+    return anthropic.Anthropic()
 
 
 def set_model(model: str) -> None:
@@ -38,7 +46,7 @@ Schema = TypeVar("Schema", bound=BaseModel)
 
 def reply(messages: list[dict], system: str = "") -> str:
     """Send a conversation to Claude and return its text reply."""
-    response = client.messages.create(
+    response = client().messages.create(
         model=current_model,
         max_tokens=4000,
         output_config={"effort": "low"},
@@ -56,7 +64,7 @@ def extract(schema: type[Schema], instructions: str, text: str) -> Schema:
     The API constrains Claude's answer to the schema, so what comes back is
     always a valid instance: code can branch on its fields safely.
     """
-    response = client.messages.parse(
+    response = client().messages.parse(
         model=current_model,
         max_tokens=4000,
         output_config={"effort": "low"},
