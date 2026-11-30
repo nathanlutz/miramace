@@ -22,12 +22,17 @@ type Case = {
   order_status: OrderStatus;
   timeline: TimelineEvent[];
   tasks: Task[];
+  calls: Call[];
   now: string;
 };
 
 type Actor = "system" | "ai" | "advocate";
 
-type TimelineEvent = { at: string; actor: Actor; text: string };
+type TimelineEvent = { at: string; actor: Actor; text: string; call: number | null };
+
+type Turn = { speaker: "us" | "them"; text: string };
+
+type Call = { at: string; party: string; transcript: Turn[] };
 
 type TaskKind = "request_order" | "check_order";
 
@@ -536,6 +541,7 @@ function Timeline({
                     </time>
                   </div>
                   <p className="mt-1 text-sm leading-relaxed text-slate-800">{ev.text}</p>
+                  {ev.call !== null && caseData.calls[ev.call] && <CallTranscript call={caseData.calls[ev.call]} />}
                 </div>
               </li>
             );
@@ -608,7 +614,7 @@ function ClockCard({ caseData, onAdvance }: { caseData: Case | null; onAdvance: 
                 disabled={busy}
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-wait disabled:opacity-60"
               >
-                {b.label}
+                {busy ? "Working…" : b.label}
               </button>
             ))}
           </div>
@@ -651,6 +657,44 @@ function UpNext({ tasks, now, start }: { tasks: Task[]; now: string; start: stri
             </li>
           ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+function CallTranscript({ call }: { call: Call }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-2">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-1.5 rounded-md bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 ring-1 ring-violet-100 transition hover:bg-violet-100"
+      >
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z" />
+        </svg>
+        {open ? "Hide transcript" : `View transcript · ${call.transcript.length} turns`}
+      </button>
+      {open && (
+        <div className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+          {call.transcript.map((t, i) => {
+            const us = t.speaker === "us";
+            return (
+              <div key={i} className={`flex ${us ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13px] leading-relaxed shadow-sm ${
+                    us ? "rounded-br-sm bg-violet-600 text-white" : "rounded-bl-sm bg-white text-slate-800 ring-1 ring-slate-200"
+                  }`}
+                >
+                  <p className={`mb-0.5 text-[10px] font-semibold uppercase tracking-wider ${us ? "text-violet-200" : "text-slate-400"}`}>
+                    {us ? "Our caller (AI)" : "Them (simulated)"}
+                  </p>
+                  {t.text}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );

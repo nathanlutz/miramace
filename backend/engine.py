@@ -12,6 +12,8 @@ was said), never to decide what happens next.
 
 from datetime import datetime, timedelta
 
+import phone
+import world
 from case import Case, Task
 
 # How long to wait for the PCP's office before following up on the order.
@@ -48,12 +50,23 @@ def next_due(case: Case, until: datetime) -> Task | None:
 
 
 def request_order(case: Case) -> None:
-    # Stub: the phone step will replace this with a real (simulated) call.
-    case.log(
-        "system",
-        f"[stub] Would call {case.pcp.practice} to request the signed written order "
-        f"for a {case.equipment.description.lower()} ({case.equipment.hcpcs_code}).",
+    attempt = case.calls_to("pcp") + 1
+    transcript = phone.call(
+        persona=world.pcp_front_desk(attempt),
+        goal=(
+            f"Get {case.pcp.name}'s office to issue a signed written order for a "
+            f"{case.equipment.description.lower()} ({case.equipment.hcpcs_code}), "
+            "and find out when it will be ready."
+        ),
+        facts=(
+            f"- Patient: {case.patient.name}, age {case.patient.age}, {case.patient.insurance}\n"
+            f"- Equipment: {case.equipment.description}, billing code {case.equipment.hcpcs_code}\n"
+            f"- {case.pcp.name} saw her recently and noted a verbal order in her chart\n"
+            f"- Medicare needs the signed written order before it will pay\n"
+            f"- This is call #{attempt} to the office about this order"
+        ),
     )
+    case.record_call("pcp", transcript, f"Called {case.pcp.practice} to request the written order.")
     case.schedule("check_order", after=ORDER_FOLLOW_UP_AFTER)
 
 

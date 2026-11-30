@@ -7,6 +7,9 @@ This file is just the HTTP layer. The real pieces live in their own files:
                  its timeline of what has happened, and its simulated clock
     engine.py -> runs a case's tasks as they come due; this is what moves
                  a case forward on its own
+    phone.py  -> places a phone call and returns the transcript
+    world.py  -> MOCK: the people on the other end of the phone
+    llm.py    -> the only file that talks to Claude
 
 Endpoints:
 
@@ -23,46 +26,14 @@ Run it with:  uv run fastapi dev main.py
 
 from datetime import timedelta
 
-import anthropic
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 import engine
+import llm
 from case import Case, eleanor_case, load_case, save_case
 
-# The models the frontend can choose between, cheapest first.
-MODELS = {
-    "claude-haiku-5-5": "Haiku 5.5",
-    "claude-sonnet-5-5": "Sonnet 5.5",
-    "claude-opus-5-5": "Opus 5.5",
-}
-DEFAULT_MODEL = "claude-haiku-5-5"
-
-# Credentials come from the environment: ANTHROPIC_API_KEY if set,
-# otherwise the profile from `ant auth login`.
-claude = anthropic.Anthropic()
-
 app = FastAPI(title="DME Coordinator")
-
-
-# ---------------------------------------------------------------------------
-# Talking to Claude
-# ---------------------------------------------------------------------------
-
-
-def ask_claude(prompt: str, model: str) -> str:
-    """Send one prompt to Claude and return its text reply."""
-    response = claude.messages.create(
-        model=model,
-        max_tokens=16000,
-        output_config={"effort": "low"},
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    if response.stop_reason == "refusal":
-        return "(Claude declined to answer this one.)"
-
-    return "".join(block.text for block in response.content if block.type == "text")
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +43,7 @@ def ask_claude(prompt: str, model: str) -> str:
 
 class AskRequest(BaseModel):
     prompt: str
-    model: str = DEFAULT_MODEL
+    model: str = llm.DEFAULT_MODEL
 
 
 class AskResponse(BaseModel):
@@ -88,16 +59,20 @@ def health() -> dict:
 @app.get("/api/models")
 def models() -> dict:
     return {
-        "default": DEFAULT_MODEL,
-        "models": [{"id": id, "name": name} for id, name in MODELS.items()],
+        "default": llm.DEFAULT_MODEL,
+        "models": [{"id": id, "name": name} for id, name in llm.MODELS.items()],
     }
 
 
 @app.post("/api/ask")
 def ask(request: AskRequest) -> AskResponse:
-    if request.model not in MODELS:
+    if request.model not in llm.MODELS:
         raise HTTPException(400, f"Unknown model: {request.model}")
-    return AskResponse(reply=ask_claude(request.prompt, request.model), model=request.model)
+    try:
+        reply = llm.reply([{"role": "user", "content": request.prompt}], model=request.model)
+    except RuntimeError as error:
+        reply = f"({error}.)"
+    return AskResponse(reply=reply, model=request.model)
 
 
 def open_eleanor_case() -> Case:

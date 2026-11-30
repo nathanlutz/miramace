@@ -1,0 +1,68 @@
+"""
+The phone: how our system talks to people outside it.
+
+There's no API for a doctor's office or a supplier, only a phone line. A real
+version would sit on a voice provider. In this prototype both ends of the call
+are Claude:
+
+    our caller  -> knows the goal and the facts it's allowed to share
+    their side  -> a Persona from world.py, with behaviour our caller can't see
+
+They take turns speaking until one of them ends the call, and we keep the
+transcript. Swapping in real calls later only means replacing `call()`.
+"""
+
+from dataclasses import dataclass
+
+import llm
+from case import Turn
+
+END_CALL = "[END CALL]"
+MAX_TURNS = 16  # a safety net so a call can't go on forever
+
+SPEAKING_RULES = f"""\
+This is a live phone call. Reply with only the words you say out loud: one short
+turn, usually one to three sentences. No stage directions, no narration.
+When the conversation is over, say goodbye and end that turn with {END_CALL}"""
+
+
+@dataclass
+class Persona:
+    """Whoever picks up the phone. `instructions` is hidden from our caller."""
+
+    name: str
+    instructions: str
+
+
+def call(persona: Persona, goal: str, facts: str) -> list[Turn]:
+    """Place a call and return the transcript."""
+    our_prompt = (
+        "You are a care coordinator calling on behalf of a patient to arrange "
+        "medical equipment. Be warm, brief and specific. Never invent details "
+        "you weren't given; if asked for something you don't have, say so.\n\n"
+        f"Goal of this call: {goal}\n\nWhat you know:\n{facts}\n\n{SPEAKING_RULES}"
+    )
+    their_prompt = f"You are {persona.name}, answering the phone.\n\n{persona.instructions}\n\n{SPEAKING_RULES}"
+
+    transcript: list[Turn] = []
+    speaker = "them"  # they pick up and speak first
+
+    while len(transcript) < MAX_TURNS:
+        prompt = our_prompt if speaker == "us" else their_prompt
+        line = llm.reply(as_messages(transcript, speaker), system=prompt)
+        ended = END_CALL in line
+        transcript.append(Turn(speaker=speaker, text=line.replace(END_CALL, "").strip()))
+        if ended:
+            break
+        speaker = "us" if speaker == "them" else "them"
+
+    return transcript
+
+
+def as_messages(transcript: list[Turn], me: str) -> list[dict]:
+    """The call so far, from one side's point of view: their lines are 'assistant'."""
+    messages = [{"role": "user", "content": "(The phone rings and you pick up.)"}] if me == "them" else []
+    for turn in transcript:
+        role = "assistant" if turn.speaker == me else "user"
+        messages.append({"role": role, "content": turn.text})
+    return messages

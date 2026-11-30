@@ -57,12 +57,28 @@ OrderStatus = Literal["verbal_only", "requested", "signed"]
 Actor = Literal["system", "ai", "advocate"]
 
 
+class Turn(BaseModel):
+    """One thing said on a phone call."""
+
+    speaker: Literal["us", "them"]
+    text: str
+
+
+class Call(BaseModel):
+    """A phone call we made, with everything that was said."""
+
+    at: datetime
+    party: str  # who we called: "pcp" for now; later "patient" or a supplier
+    transcript: list[Turn]
+
+
 class Event(BaseModel):
     """One entry on the case's timeline."""
 
     at: datetime
     actor: Actor
     text: str
+    call: int | None = None  # index into case.calls, if this event was a call
 
 
 # The kinds of work the engine knows how to do. Each one has a handler in engine.py.
@@ -84,6 +100,7 @@ class Case(BaseModel):
     order_status: OrderStatus
     timeline: list[Event] = []
     tasks: list[Task] = []  # work still to do, in no particular order
+    calls: list[Call] = []  # every phone call made on this case
 
     # Simulated time. Each case keeps its own clock, so a demo can skip ahead
     # days in seconds. In production this would simply be the real time.
@@ -92,6 +109,14 @@ class Case(BaseModel):
     def log(self, actor: Actor, text: str) -> None:
         """Record something that happened. The timeline is append-only."""
         self.timeline.append(Event(at=self.now, actor=actor, text=text))
+
+    def record_call(self, party: str, transcript: list[Turn], text: str) -> None:
+        """Keep a call's transcript and put it on the timeline. Claude made the call."""
+        self.calls.append(Call(at=self.now, party=party, transcript=transcript))
+        self.timeline.append(Event(at=self.now, actor="ai", text=text, call=len(self.calls) - 1))
+
+    def calls_to(self, party: str) -> int:
+        return sum(1 for call in self.calls if call.party == party)
 
     def schedule(self, kind: TaskKind, after: timedelta = timedelta(0)) -> None:
         """Queue up work for later (or for right now, if `after` is zero)."""
