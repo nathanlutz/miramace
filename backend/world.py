@@ -86,3 +86,31 @@ def supplier(supplier: Supplier) -> Persona:
         instructions=f"{SUPPLIER_DEFAULTS}\n\n{behaviour}".strip(),
         answers=behaviour is not None,
     )
+
+
+# ---------------------------------------------------------------------------
+# The patient. Two of the take-home's failure modes live here: she doesn't pick up
+# at first ("the patient goes quiet"), and she's surprised she owes anything
+# ("confused about what she owes").
+# ---------------------------------------------------------------------------
+
+
+def patient(attempt: int) -> Persona:
+    """Eleanor Martinez herself. Misses the first call; picks up after that."""
+    return Persona(
+        name="Eleanor Martinez, 72, at home in Chicago",
+        instructions="""\
+You're friendly and glad someone is helping with your wheelchair. You're a little
+hard of hearing, so now and then you ask the caller to repeat something.
+
+You assumed Medicare would pay for all of it. When you hear you'll owe something,
+you get worried and ask how much that is in dollars. If the caller explains it
+clearly (the yearly Part B deductible if you haven't met it, plus 20% of the
+Medicare-approved amount, with the supplier confirming the exact amount before
+delivery) you're OK with that. If they're vague, stay worried and say so.
+
+You're happy with the plan. Your address is 4721 N Lincoln Ave, Chicago 60625.
+Mornings are best for delivery; you have physical therapy Tuesday and Thursday
+afternoons.""",
+        answers=attempt > 1,
+    )

@@ -34,6 +34,10 @@ SUPPLIERS_WANTED = 2
 # Suppliers are called one at a time, with a gap between calls.
 BETWEEN_SUPPLIER_CALLS = timedelta(minutes=30)
 
+# If the patient doesn't pick up, try again later the same day, up to a limit.
+PATIENT_RETRY_AFTER = timedelta(hours=3)
+PATIENT_MAX_ATTEMPTS = 3
+
 
 # ---------------------------------------------------------------------------
 # Running tasks
@@ -91,6 +95,7 @@ def request_order(case: Case) -> None:
     if outcome.order == "signed":
         case.order_status = "signed"
         case.log("system", "Written order is signed.")
+        call_patient_when_ready(case)
     elif outcome.order == "waiting_for_signature":
         case.order_status = "requested"
         case.log("system", f"Order is with the PCP for signature. Checking back in {ORDER_FOLLOW_UP_AFTER.days} days.")
@@ -126,6 +131,7 @@ def call_next_supplier(case: Case) -> None:
     able = [s.name for s in case.suppliers if s.status == "can_serve"]
     if len(able) >= SUPPLIERS_WANTED:
         case.log("system", f"Found {len(able)} suppliers who can serve Eleanor ({', '.join(able)}). Stopping calls.")
+        call_patient_when_ready(case)
     else:
         case.schedule("call_next_supplier", after=BETWEEN_SUPPLIER_CALLS)
 
@@ -153,7 +159,7 @@ def call_supplier(case: Case, supplier: Supplier) -> None:
 
     if not transcript:
         supplier.status, supplier.note = "no_answer", "No answer"
-        case.log("system", f"Called {supplier.name}: no answer.")
+        case.record_call(supplier.id, transcript, f"Called {supplier.name}: no answer.")
         return
 
     case.record_call(supplier.id, transcript, f"Called {supplier.name} to see if they can serve Eleanor.")
@@ -175,6 +181,76 @@ def call_supplier(case: Case, supplier: Supplier) -> None:
         delivery = f" (delivery: {outcome.earliest_delivery})" if outcome.earliest_delivery else ""
         supplier.status, supplier.note = "can_serve", f"Yes to everything{delivery}"
     case.log("system", f"{supplier.name}: {supplier.note}.")
+
+
+def call_patient_when_ready(case: Case) -> None:
+    """Once there's a signed order and a supplier, it's time to tell Eleanor the plan."""
+    has_supplier = any(s.status == "can_serve" for s in case.suppliers)
+    already_on_it = case.patient_status != "not_contacted" or any(t.kind == "call_patient" for t in case.tasks)
+    if case.order_status == "signed" and has_supplier and not already_on_it:
+        case.log("system", "The order is signed and a supplier can deliver. Calling Eleanor with the plan.")
+        case.schedule("call_patient")
+
+
+def call_patient(case: Case) -> None:
+    supplier = next(s for s in case.suppliers if s.status == "can_serve")  # our first choice
+    attempt = case.calls_to("patient") + 1
+    transcript = phone.call(
+        persona=world.patient(attempt),
+        goal=(
+            "Tell the patient the plan and make sure she's comfortable with it: "
+            f"(1) {case.pcp.name} signed the order for her wheelchair. "
+            f"(2) {supplier.name} will deliver it. "
+            "(3) What she'll owe: Medicare Part B pays 80% after the yearly Part B deductible. "
+            "She has no supplemental plan, so she owes the deductible (if not met yet) plus 20% "
+            "of the Medicare-approved amount. The supplier will confirm the exact amount before "
+            "delivery. NEVER guess a dollar figure, range or ballpark. "
+            "(4) Confirm her delivery address and ask which days and times work for delivery. "
+            "Don't promise a delivery date: the supplier will call her to confirm one."
+        ),
+        facts=(
+            f"- Patient: {case.patient.name}, age {case.patient.age}, {case.patient.insurance}\n"
+            f"- Address on file: {case.patient.address}\n"
+            f"- Equipment: {case.equipment.description} ({case.equipment.hcpcs_code})\n"
+            f"- Supplier: {supplier.name}, phone {supplier.phone}. What they told us: {supplier.note}\n"
+            f"- Our callback number, for her to reach us: {OUR_CALLBACK_NUMBER}"
+        ),
+    )
+
+    if not transcript:
+        case.patient_status = "no_answer"
+        case.record_call("patient", transcript, f"Called Eleanor (call #{attempt}): no answer.")
+        if attempt < PATIENT_MAX_ATTEMPTS:
+            case.log("system", f"Trying Eleanor again in {PATIENT_RETRY_AFTER.seconds // 3600} hours.")
+            case.schedule("call_patient", after=PATIENT_RETRY_AFTER)
+        else:
+            # TODO(escalation step): a care advocate should check on her.
+            case.log("system", f"Eleanor hasn't answered {attempt} calls. This needs a care advocate.")
+        return
+
+    case.record_call("patient", transcript, f"Called Eleanor with the plan (call #{attempt}).")
+
+    # Claude reads the call. Code decides what it means.
+    outcome = llm.extract(PatientCallOutcome, READ_PATIENT_CALL, phone.as_text(transcript))
+    case.log("ai", outcome.summary)
+    case.delivery_preference = outcome.delivery_preference
+
+    if outcome.agrees_to_plan == "no":
+        case.patient_status = "declined"
+        # TODO(escalation step): a care advocate should talk with her.
+        case.log("system", "Eleanor doesn't want to go ahead. This needs a care advocate.")
+    elif outcome.agrees_to_plan == "yes" and outcome.understands_cost == "yes":
+        case.patient_status = "agreed"
+        when = f" Delivery preference: {outcome.delivery_preference}." if outcome.delivery_preference else ""
+        case.log("system", f"Eleanor agreed to the plan and understands what she'll owe.{when}")
+    else:
+        case.patient_status = "unclear"
+        # TODO(escalation step): a care advocate should call her back.
+        case.log(
+            "system",
+            f"Eleanor isn't clearly on board (agrees: {outcome.agrees_to_plan}, "
+            f"understands cost: {outcome.understands_cost}). This needs a care advocate.",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -253,8 +329,37 @@ refused one thing early and the rest never came up, those are "unclear", not "no
 `earliest_delivery`: how soon they said they could deliver, in their words, or null."""
 
 
+class PatientCallOutcome(BaseModel):
+    """What a call told us about whether the patient is on board."""
+
+    summary: str
+    agrees_to_plan: YesNo
+    understands_cost: YesNo
+    delivery_preference: str | None  # when she'd like delivery, in her words
+    concerns: str | None  # anything she's still worried about
+
+
+READ_PATIENT_CALL = """\
+You are reading the transcript of a call we made to a patient to explain the plan
+for her wheelchair: which supplier will deliver it, and what she'll owe.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
+
+Then, judging only by what she said:
+- agrees_to_plan: is she OK going ahead with this supplier and plan?
+- understands_cost: by the end of the call, does she understand how her share works
+  (the deductible if not met, plus 20%, with the exact amount coming from the
+  supplier)? Being a bit uneasy until she hears the exact figure is normal and
+  still "yes". "no" only if she's still confused about how it works, or says she
+  won't go ahead without a number from us.
+- delivery_preference: when she'd like delivery, in her words, or null.
+- concerns: anything she's still worried about, in a few words, or null. Put
+  leftover unease (like wanting the exact dollar amount) here."""
+
+
 HANDLERS = {
     "request_order": request_order,
     "check_order": check_order,
     "call_next_supplier": call_next_supplier,
+    "call_patient": call_patient,
 }

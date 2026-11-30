@@ -19,6 +19,8 @@ type Case = {
   equipment: { description: string; hcpcs_code: string };
   pcp: { name: string; practice: string; phone: string };
   order_status: OrderStatus;
+  patient_status: PatientStatus;
+  delivery_preference: string | null;
   timeline: TimelineEvent[];
   tasks: Task[];
   calls: Call[];
@@ -38,7 +40,17 @@ type SupplierStatus = "not_called" | "no_answer" | "cannot_serve" | "can_serve" 
 
 type Supplier = { id: string; name: string; phone: string; address: string; status: SupplierStatus; note: string | null };
 
-type TaskKind = "request_order" | "check_order" | "call_next_supplier";
+type PatientStatus = "not_contacted" | "no_answer" | "agreed" | "declined" | "unclear";
+
+const PATIENT_STATUS: Record<PatientStatus, { label: string; style: string }> = {
+  not_contacted: { label: "Not contacted yet", style: "bg-slate-50 text-slate-600 ring-slate-200" },
+  no_answer: { label: "No answer", style: "bg-amber-50 text-amber-700 ring-amber-200" },
+  agreed: { label: "Agreed to plan", style: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+  declined: { label: "Declined", style: "bg-rose-50 text-rose-700 ring-rose-200" },
+  unclear: { label: "Unsure", style: "bg-violet-50 text-violet-700 ring-violet-200" },
+};
+
+type TaskKind = "request_order" | "check_order" | "call_next_supplier" | "call_patient";
 
 type Task = { due: string; kind: TaskKind };
 
@@ -46,6 +58,7 @@ const TASK_LABEL: Record<TaskKind, string> = {
   request_order: "Request the written order from the PCP",
   check_order: "Check whether the order is signed",
   call_next_supplier: "Call the next supplier",
+  call_patient: "Call Eleanor with the plan",
 };
 
 const CASE_ID = "eleanor";
@@ -324,6 +337,14 @@ function CaseCard({
             {c.pcp.practice} · {c.pcp.phone}
           </span>
         </Field>
+        <Field label="Patient">
+          <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${PATIENT_STATUS[c.patient_status].style}`}>
+            {PATIENT_STATUS[c.patient_status].label}
+          </span>
+          {c.delivery_preference && (
+            <span className="mt-1 block text-xs text-slate-500">Delivery: {c.delivery_preference}</span>
+          )}
+        </Field>
         <Field label="Written order">
           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${status.style}`}>
             {status.label}
@@ -480,7 +501,9 @@ function Timeline({
                     </time>
                   </div>
                   <p className="mt-1 text-sm leading-relaxed text-slate-800">{ev.text}</p>
-                  {ev.call !== null && caseData.calls[ev.call] && <CallTranscript call={caseData.calls[ev.call]} />}
+                  {ev.call !== null && caseData.calls[ev.call]?.transcript.length > 0 && (
+                    <CallTranscript call={caseData.calls[ev.call]} />
+                  )}
                 </div>
               </li>
             );

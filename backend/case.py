@@ -110,7 +110,16 @@ class Event(BaseModel):
 
 
 # The kinds of work the engine knows how to do. Each one has a handler in engine.py.
-TaskKind = Literal["request_order", "check_order", "call_next_supplier"]
+TaskKind = Literal["request_order", "check_order", "call_next_supplier", "call_patient"]
+
+# Where things stand with the patient herself.
+PatientStatus = Literal[
+    "not_contacted",  # we haven't called her about the plan yet
+    "no_answer",  # we tried; she didn't pick up
+    "agreed",  # she's OK with the plan and understands what she'll owe
+    "declined",  # she doesn't want to go ahead
+    "unclear",  # we talked, but she's unsure or confused (e.g. about cost)
+]
 
 
 class Task(BaseModel):
@@ -130,6 +139,8 @@ class Case(BaseModel):
     tasks: list[Task] = []  # work still to do, in no particular order
     calls: list[Call] = []  # every phone call made on this case
     suppliers: list[Supplier] = []  # everyone in the directory, in directory order
+    patient_status: PatientStatus = "not_contacted"
+    delivery_preference: str | None = None  # when she'd like it delivered, in her words
 
     # Simulated time. Each case keeps its own clock, so a demo can skip ahead
     # days in seconds. In production this would simply be the real time.
@@ -140,7 +151,10 @@ class Case(BaseModel):
         self.timeline.append(Event(at=self.now, actor=actor, text=text))
 
     def record_call(self, party: str, transcript: list[Turn], text: str) -> None:
-        """Keep a call's transcript and put it on the timeline. Claude made the call."""
+        """Keep a call (an empty transcript means nobody answered) and put it on the timeline.
+
+        The actor is "ai" because Mira, our Claude caller, placed the call.
+        """
         self.calls.append(Call(at=self.now, party=party, transcript=transcript))
         self.timeline.append(Event(at=self.now, actor="ai", text=text, call=len(self.calls) - 1))
 
