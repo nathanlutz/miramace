@@ -11,13 +11,19 @@ was said), never to decide what happens next.
 """
 
 from datetime import datetime, timedelta
+from typing import Literal
 
+from pydantic import BaseModel
+
+import llm
 import phone
 import world
 from case import Case, Task
 
 # How long to wait for the PCP's office before following up on the order.
 ORDER_FOLLOW_UP_AFTER = timedelta(days=2)
+# If the call got nowhere (no request taken), try again sooner.
+ORDER_RETRY_AFTER = timedelta(days=1)
 
 
 # ---------------------------------------------------------------------------
@@ -66,8 +72,25 @@ def request_order(case: Case) -> None:
             f"- This is call #{attempt} to the office about this order"
         ),
     )
-    case.record_call("pcp", transcript, f"Called {case.pcp.practice} to request the written order.")
-    case.schedule("check_order", after=ORDER_FOLLOW_UP_AFTER)
+    case.record_call("pcp", transcript, f"Called {case.pcp.practice} about the written order (call #{attempt}).")
+
+    # Claude reads the call. Code decides what to do about it.
+    outcome = llm.extract(OrderCallOutcome, READ_ORDER_CALL, phone.as_text(transcript))
+    case.log("ai", outcome.summary)
+
+    if outcome.order == "signed":
+        case.order_status = "signed"
+        case.log("system", "Written order is signed.")
+    elif outcome.order == "waiting_for_signature":
+        case.order_status = "requested"
+        case.log("system", f"Order is with the PCP for signature. Checking back in {ORDER_FOLLOW_UP_AFTER.days} days.")
+        case.schedule("check_order", after=ORDER_FOLLOW_UP_AFTER)
+    elif outcome.order == "nothing_on_file":
+        case.log("system", f"No request on file and none taken. Calling again in {ORDER_RETRY_AFTER.days} day.")
+        case.schedule("request_order", after=ORDER_RETRY_AFTER)
+    else:  # refused or unclear: not something to retry blindly
+        # TODO(escalation step): put this in the advocate's inbox instead of just logging it.
+        case.log("system", f"Order call came back '{outcome.order}'. This needs a care advocate.")
 
 
 def check_order(case: Case) -> None:
@@ -78,6 +101,32 @@ def check_order(case: Case) -> None:
         f"Written order still not signed {ORDER_FOLLOW_UP_AFTER.days} days after asking. Following up.",
     )
     case.schedule("request_order")
+
+
+# ---------------------------------------------------------------------------
+# Reading calls: what Claude fills in after each call
+# ---------------------------------------------------------------------------
+
+
+class OrderCallOutcome(BaseModel):
+    """What a call to the PCP's office told us about the written order."""
+
+    order: Literal["signed", "waiting_for_signature", "nothing_on_file", "refused", "unclear"]
+    summary: str
+
+
+READ_ORDER_CALL = """\
+You are reading the transcript of a call we made to a doctor's office about a
+patient's signed written order for medical equipment. Report where the order stands:
+
+- signed: the office says the doctor has signed the written order
+- waiting_for_signature: the office has the request and it's waiting for the doctor
+- nothing_on_file: the office has no request and did not take one on this call
+- refused: the office or doctor won't issue the order
+- unclear: the call doesn't say, or the office contradicted itself
+
+Judge only by what the office said, not by what we hoped. For `summary`, write one
+plain sentence for the case timeline about what the office told us."""
 
 
 HANDLERS = {

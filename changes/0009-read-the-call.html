@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0009 · Read each call: Claude fills in what happened, code decides what&#x27;s next</title>
+<meta name="change-number" content="9">
+<meta name="change-title" content="Read each call: Claude fills in what happened, code decides what&#x27;s next">
+<meta name="change-date" content="2026-11-29">
+<meta name="change-stats" content="3 files · +81 −2">
+<meta name="change-summary" content="After every call to the PCP&#x27;s office, Claude now reads the transcript and fills in a fixed set of fields, and the engine decides what to do next from those fields, in plain code. This is the core split of the whole sy…">
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --subtle: #f6f8fa;
+  --accent: #0969da;
+  --add-bg: #dafbe1; --add-num: #ccffd8; --add-x: #abf2bc; --add-fg: #1a7f37;
+  --del-bg: #ffebe9; --del-num: #ffd7d5; --del-x: #ff818266; --del-fg: #d1242f;
+  --hunk-bg: #ddf4ff; --hunk-fg: #59636e; --code: #eff1f3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+    --accent: #4493f8;
+    --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+    --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+    --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+  --accent: #4493f8;
+  --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+  --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+  --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .code, .path { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 16px 64px; }
+.crumbs { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+.crumbs span { margin: 0 4px; }
+
+.page-head { border: 1px solid var(--border); border-radius: 6px; padding: 20px 24px; margin-bottom: 16px; }
+.eyebrow { font-size: 12px; color: var(--muted); }
+h1 { font-size: 24px; font-weight: 600; margin: 4px 0 12px; letter-spacing: -0.01em; }
+.summary { max-width: 860px; }
+.summary h2 { font-size: 15px; font-weight: 600; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.summary p { margin: 0 0 10px; }
+.summary ul { margin: 0 0 10px; padding-left: 22px; }
+.summary li { margin: 3px 0; }
+.summary code { font-size: 85%; background: var(--code); padding: 0.15em 0.4em; border-radius: 6px; }
+
+.toc { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; overflow: hidden; }
+.toc-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--subtle); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.toc ul { list-style: none; margin: 0; padding: 6px 0; }
+.toc li { display: flex; align-items: center; gap: 12px; padding: 4px 16px; }
+.toc li a { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; color: var(--fg); }
+.toc li a .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.spacer { flex: 1; }
+.btn { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; }
+.btn:hover { background: var(--subtle); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #bf8700; }
+.dot.added { background: var(--add-fg); } .dot.deleted { background: var(--del-fg); } .dot.renamed { background: var(--accent); }
+
+.stat { font-size: 12px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.stat .a { color: var(--add-fg); } .stat .d { color: var(--del-fg); }
+.blocks { display: inline-flex; gap: 1px; margin-left: 2px; }
+.blocks i { width: 8px; height: 8px; border-radius: 1px; background: var(--border); }
+.blocks i.g { background: var(--add-fg); } .blocks i.r { background: var(--del-fg); }
+
+.file { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; }
+.file-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; background: var(--subtle); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; cursor: pointer; }
+.file.closed .file-head { border-bottom: none; border-radius: 6px; }
+.file.closed .file-body { display: none; }
+.file .path { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.chev { background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 4px; }
+.chev svg { fill: currentColor; transition: transform .12s; }
+.file.closed .chev svg { transform: rotate(-90deg); }
+.badge { font-size: 11px; font-weight: 500; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.badge.added { color: var(--add-fg); border-color: currentColor; }
+.badge.deleted { color: var(--del-fg); border-color: currentColor; }
+.viewed { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--bg); cursor: pointer; white-space: nowrap; }
+
+.scroll { overflow-x: auto; }
+table.diff { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 20px; }
+.diff td { padding: 0; vertical-align: top; }
+.diff .num { width: 1%; min-width: 50px; padding: 0 10px; text-align: right; color: var(--muted); user-select: none; }
+.diff .num::before { content: attr(data-n); }
+.diff .code { padding: 0 16px 0 0; white-space: pre; }
+.diff .sign { display: inline-block; width: 22px; text-align: center; user-select: none; color: var(--muted); }
+.diff tr.add .code { background: var(--add-bg); } .diff tr.add .num { background: var(--add-num); }
+.diff tr.del .code { background: var(--del-bg); } .diff tr.del .num { background: var(--del-num); }
+.diff tr.add .sign { color: var(--add-fg); } .diff tr.del .sign { color: var(--del-fg); }
+.diff tr.add .x { background: var(--add-x); border-radius: 2px; }
+.diff tr.del .x { background: var(--del-x); border-radius: 2px; }
+.diff tr.hunk td { background: var(--hunk-bg); color: var(--hunk-fg); }
+.diff tr.hunk .code { padding: 4px 16px 4px 10px; }
+.diff tr.note .code { color: var(--muted); font-style: italic; padding-left: 10px; }
+.notice { padding: 14px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+.link { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+.link:hover { text-decoration: underline; }
+
+ul.index { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+ul.index li { padding: 14px 16px; border-top: 1px solid var(--border); }
+ul.index li:first-child { border-top: 0; }
+ul.index a { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; color: var(--fg); }
+ul.index a:hover .t { color: var(--accent); }
+ul.index .num { font-family: ui-monospace, monospace; color: var(--muted); grid-row: span 2; padding-top: 1px; }
+ul.index .t { font-weight: 600; font-size: 15px; }
+ul.index .s { color: var(--muted); font-size: 13px; }
+ul.index .meta { display: block; margin-left: 48px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+ul.index .empty { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .page-head { padding: 16px; }
+  h1 { font-size: 20px; }
+  .file-head { flex-wrap: wrap; }
+  .file-head .stat { order: 3; }
+  .diff .num { min-width: 36px; padding: 0 6px; }
+  ul.index .meta { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="crumbs"><a href="index.html">All changes</a> <span>/</span> 0009</nav>
+  <header class="page-head">
+    <div class="eyebrow">Change 0009 · 2026-11-29 · on top of ff437ef</div>
+    <h1>Read each call: Claude fills in what happened, code decides what&#x27;s next</h1>
+    <div class="summary"><p>After every call to the PCP&#x27;s office, Claude now <strong>reads the transcript and fills in a fixed set of fields</strong>, and the engine <strong>decides what to do next from those fields, in plain code</strong>. This is the core split of the whole system: Claude handles language, code handles decisions. With it, the order chase finally works end to end: the first call gets the request into Dr. Chen&#x27;s inbox (<code>requested</code>), and the follow-up two days later finds it <code>signed</code>, at which point chasing stops.</p>
+<h2>How it works</h2>
+<ul><li><code>llm.py</code>: new <code>extract(schema, instructions, text)</code>. It uses the API&#x27;s <strong>structured outputs</strong>, so Claude&#x27;s answer is constrained to the schema and comes back as a validated Pydantic object. There&#x27;s no parsing of free text, and no way to get a value outside the allowed list.</li><li><code>phone.py</code>: <code>as_text(transcript)</code> turns a call into plain &quot;Us: … / Them: …&quot; text for Claude to read.</li><li><code>engine.py</code>:</li><li><code>OrderCallOutcome</code> is what Claude fills in: <code>order</code> is one of <code>signed</code>, <code>waiting_for_signature</code>, <code>nothing_on_file</code>, <code>refused</code>, <code>unclear</code>, plus a one-sentence <code>summary</code> for the timeline.</li><li><code>READ_ORDER_CALL</code> is the reading instruction, including &quot;judge only by what the office said, not by what we hoped.&quot;</li><li><code>request_order</code> now: call → <code>extract</code> → log Claude&#x27;s summary (as <code>ai</code>) → an <code>if/elif</code> on <code>outcome.order</code> sets <code>order_status</code> and schedules the next task (logged as <code>system</code>).</li></ul>
+<h2>The decisions (all plain code)</h2>
+<ul><li><code>signed</code> → mark the order signed. Nothing more to chase.</li><li><code>waiting_for_signature</code> → mark it <code>requested</code>, check back in 2 days.</li><li><code>nothing_on_file</code> → call again in 1 day.</li><li><code>refused</code> / <code>unclear</code> → not something to retry blindly. For now this is logged as needing a care advocate; the escalation step turns it into a real inbox item.</li></ul>
+<h2>On the timeline</h2>
+<p>Each call now leaves three entries that show the split: the <strong>call</strong> (AI), <strong>what Claude understood</strong> (AI), and <strong>what the system decided</strong> (System). Call events also show which attempt they were (&quot;call #2&quot;).</p></div>
+  </header>
+
+  <section class="toc">
+    <div class="toc-head">
+      <strong>3 files changed</strong>
+      <span class="stat"><span class="a">+81</span> <span class="d">−2</span></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-all="open">Expand all</button>
+      <button type="button" class="btn" data-all="close">Collapse all</button>
+    </div>
+    <ul><li><a href="#file-0"><span class="dot modified"></span><span class="path">backend/engine.py</span></a><span class="stat"><span class="a">+51</span> <span class="d">−2</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span></li><li><a href="#file-1"><span class="dot modified"></span><span class="path">backend/llm.py</span></a><span class="stat"><span class="a">+25</span> <span class="d">−0</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span></li><li><a href="#file-2"><span class="dot modified"></span><span class="path">backend/phone.py</span></a><span class="stat"><span class="a">+5</span> <span class="d">−0</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span></li></ul>
+  </section>
+
+  
+<section class="file" id="file-0" data-path="backend/engine.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+51</span> <span class="d">−2</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span>
+    <span class="path">backend/engine.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -10,15 +10,21 @@ inside a task, for the parts that are language (making a call, reading what</td></tr><tr class="ctx"><td class="num" data-n="10"></td><td class="num" data-n="10"></td><td class="code"><span class="sign"> </span>was said), never to decide what happens next.</td></tr><tr class="ctx"><td class="num" data-n="11"></td><td class="num" data-n="11"></td><td class="code"><span class="sign"> </span>&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="12"></td><td class="num" data-n="12"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="13"></td><td class="num" data-n="13"></td><td class="code"><span class="sign"> </span>from datetime import datetime, timedelta</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="14"></td><td class="code"><span class="sign">+</span>from typing import Literal</td></tr><tr class="ctx"><td class="num" data-n="14"></td><td class="num" data-n="15"></td><td class="code"><span class="sign"> </span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="16"></td><td class="code"><span class="sign">+</span>from pydantic import BaseModel</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="17"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="18"></td><td class="code"><span class="sign">+</span>import llm</td></tr><tr class="ctx"><td class="num" data-n="15"></td><td class="num" data-n="19"></td><td class="code"><span class="sign"> </span>import phone</td></tr><tr class="ctx"><td class="num" data-n="16"></td><td class="num" data-n="20"></td><td class="code"><span class="sign"> </span>import world</td></tr><tr class="ctx"><td class="num" data-n="17"></td><td class="num" data-n="21"></td><td class="code"><span class="sign"> </span>from case import Case, Task</td></tr><tr class="ctx"><td class="num" data-n="18"></td><td class="num" data-n="22"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="19"></td><td class="num" data-n="23"></td><td class="code"><span class="sign"> </span># How long to wait for the PCP&#x27;s office before following up on the order.</td></tr><tr class="ctx"><td class="num" data-n="20"></td><td class="num" data-n="24"></td><td class="code"><span class="sign"> </span>ORDER_FOLLOW_UP_AFTER = timedelta(days=2)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="25"></td><td class="code"><span class="sign">+</span># If the call got nowhere (no request taken), try again sooner.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="26"></td><td class="code"><span class="sign">+</span>ORDER_RETRY_AFTER = timedelta(days=1)</td></tr><tr class="ctx"><td class="num" data-n="21"></td><td class="num" data-n="27"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="22"></td><td class="num" data-n="28"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="23"></td><td class="num" data-n="29"></td><td class="code"><span class="sign"> </span># ---------------------------------------------------------------------------</td></tr><tr class="ctx"><td class="num" data-n="24"></td><td class="num" data-n="30"></td><td class="code"><span class="sign"> </span># Running tasks</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -65,10 +71,27 @@ def request_order(case: Case) -&gt; None:</td></tr><tr class="ctx"><td class="num" data-n="65"></td><td class="num" data-n="71"></td><td class="code"><span class="sign"> </span>            f&quot;- Medicare needs the signed written order before it will pay\n&quot;</td></tr><tr class="ctx"><td class="num" data-n="66"></td><td class="num" data-n="72"></td><td class="code"><span class="sign"> </span>            f&quot;- This is call #{attempt} to the office about this order&quot;</td></tr><tr class="ctx"><td class="num" data-n="67"></td><td class="num" data-n="73"></td><td class="code"><span class="sign"> </span>        ),</td></tr><tr class="ctx"><td class="num" data-n="68"></td><td class="num" data-n="74"></td><td class="code"><span class="sign"> </span>    )</td></tr><tr class="del"><td class="num" data-n="69"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>    case.record_call(&quot;pcp&quot;, transcript, f&quot;Called {case.pcp.practice} <span class="x">to request</span> the written order.&quot;)</td></tr><tr class="del"><td class="num" data-n="70"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>    case.schedule(&quot;check_order&quot;, after=ORDER_FOLLOW_UP_AFTER)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="75"></td><td class="code"><span class="sign">+</span>    case.record_call(&quot;pcp&quot;, transcript, f&quot;Called {case.pcp.practice} <span class="x">about</span> the written order<span class="x"> (call #{attempt})</span>.&quot;)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="76"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="77"></td><td class="code"><span class="sign">+</span>    # Claude reads the call. Code decides what to do about it.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="78"></td><td class="code"><span class="sign">+</span>    outcome = llm.extract(OrderCallOutcome, READ_ORDER_CALL, phone.as_text(transcript))</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="79"></td><td class="code"><span class="sign">+</span>    case.log(&quot;ai&quot;, outcome.summary)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="80"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="81"></td><td class="code"><span class="sign">+</span>    if outcome.order == &quot;signed&quot;:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="82"></td><td class="code"><span class="sign">+</span>        case.order_status = &quot;signed&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="83"></td><td class="code"><span class="sign">+</span>        case.log(&quot;system&quot;, &quot;Written order is signed.&quot;)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="84"></td><td class="code"><span class="sign">+</span>    elif outcome.order == &quot;waiting_for_signature&quot;:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="85"></td><td class="code"><span class="sign">+</span>        case.order_status = &quot;requested&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="86"></td><td class="code"><span class="sign">+</span>        case.log(&quot;system&quot;, f&quot;Order is with the PCP for signature. Checking back in {ORDER_FOLLOW_UP_AFTER.days} days.&quot;)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="87"></td><td class="code"><span class="sign">+</span>        case.schedule(&quot;check_order&quot;, after=ORDER_FOLLOW_UP_AFTER)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="88"></td><td class="code"><span class="sign">+</span>    elif outcome.order == &quot;nothing_on_file&quot;:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="89"></td><td class="code"><span class="sign">+</span>        case.log(&quot;system&quot;, f&quot;No request on file and none taken. Calling again in {ORDER_RETRY_AFTER.days} day.&quot;)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="90"></td><td class="code"><span class="sign">+</span>        case.schedule(&quot;request_order&quot;, after=ORDER_RETRY_AFTER)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="91"></td><td class="code"><span class="sign">+</span>    else:  # refused or unclear: not something to retry blindly</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="92"></td><td class="code"><span class="sign">+</span>        # TODO(escalation step): put this in the advocate&#x27;s inbox instead of just logging it.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="93"></td><td class="code"><span class="sign">+</span>        case.log(&quot;system&quot;, f&quot;Order call came back &#x27;{outcome.order}&#x27;. This needs a care advocate.&quot;)</td></tr><tr class="ctx"><td class="num" data-n="71"></td><td class="num" data-n="94"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="72"></td><td class="num" data-n="95"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="73"></td><td class="num" data-n="96"></td><td class="code"><span class="sign"> </span>def check_order(case: Case) -&gt; None:</td></tr><tr class="ctx"><td class="num" data-n="74"></td><td class="num" data-n="97"></td><td class="code"><span class="sign"> </span>    if case.order_status == &quot;signed&quot;:</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -79,8 +102,34 @@ def check_order(case: Case) -&gt; None:</td></tr><tr class="ctx"><td class="num" data-n="79"></td><td class="num" data-n="102"></td><td class="code"><span class="sign"> </span>    )</td></tr><tr class="ctx"><td class="num" data-n="80"></td><td class="num" data-n="103"></td><td class="code"><span class="sign"> </span>    case.schedule(&quot;request_order&quot;)</td></tr><tr class="ctx"><td class="num" data-n="81"></td><td class="num" data-n="104"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="82"></td><td class="num" data-n="105"></td><td class="code"><span class="sign"> </span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="106"></td><td class="code"><span class="sign">+</span># ---------------------------------------------------------------------------</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="107"></td><td class="code"><span class="sign">+</span># Reading calls: what Claude fills in after each call</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="108"></td><td class="code"><span class="sign">+</span># ---------------------------------------------------------------------------</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="109"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="110"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="111"></td><td class="code"><span class="sign">+</span>class OrderCallOutcome(BaseModel):</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="112"></td><td class="code"><span class="sign">+</span>    &quot;&quot;&quot;What a call to the PCP&#x27;s office told us about the written order.&quot;&quot;&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="113"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="114"></td><td class="code"><span class="sign">+</span>    order: Literal[&quot;signed&quot;, &quot;waiting_for_signature&quot;, &quot;nothing_on_file&quot;, &quot;refused&quot;, &quot;unclear&quot;]</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="115"></td><td class="code"><span class="sign">+</span>    summary: str</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="116"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="117"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="118"></td><td class="code"><span class="sign">+</span>READ_ORDER_CALL = &quot;&quot;&quot;\</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="119"></td><td class="code"><span class="sign">+</span>You are reading the transcript of a call we made to a doctor&#x27;s office about a</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="120"></td><td class="code"><span class="sign">+</span>patient&#x27;s signed written order for medical equipment. Report where the order stands:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="121"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="122"></td><td class="code"><span class="sign">+</span>- signed: the office says the doctor has signed the written order</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="123"></td><td class="code"><span class="sign">+</span>- waiting_for_signature: the office has the request and it&#x27;s waiting for the doctor</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="124"></td><td class="code"><span class="sign">+</span>- nothing_on_file: the office has no request and did not take one on this call</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="125"></td><td class="code"><span class="sign">+</span>- refused: the office or doctor won&#x27;t issue the order</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="126"></td><td class="code"><span class="sign">+</span>- unclear: the call doesn&#x27;t say, or the office contradicted itself</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="127"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="128"></td><td class="code"><span class="sign">+</span>Judge only by what the office said, not by what we hoped. For `summary`, write one</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="129"></td><td class="code"><span class="sign">+</span>plain sentence for the case timeline about what the office told us.&quot;&quot;&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="130"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="131"></td><td class="code"><span class="sign">+</span></td></tr><tr class="ctx"><td class="num" data-n="83"></td><td class="num" data-n="132"></td><td class="code"><span class="sign"> </span>HANDLERS = {</td></tr><tr class="ctx"><td class="num" data-n="84"></td><td class="num" data-n="133"></td><td class="code"><span class="sign"> </span>    &quot;request_order&quot;: request_order,</td></tr><tr class="ctx"><td class="num" data-n="85"></td><td class="num" data-n="134"></td><td class="code"><span class="sign"> </span>    &quot;check_order&quot;: check_order,</td></tr><tr class="ctx"><td class="num" data-n="86"></td><td class="num" data-n="135"></td><td class="code"><span class="sign"> </span>}</td></tr></table></div></div>
+</section>
+<section class="file" id="file-1" data-path="backend/llm.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+25</span> <span class="d">−0</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span>
+    <span class="path">backend/llm.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -4,9 +4,12 @@ The only file that talks to Claude.</td></tr><tr class="ctx"><td class="num" data-n="4"></td><td class="num" data-n="4"></td><td class="code"><span class="sign"> </span>Every Claude call in the system goes through here, so it&#x27;s easy to see (and to</td></tr><tr class="ctx"><td class="num" data-n="5"></td><td class="num" data-n="5"></td><td class="code"><span class="sign"> </span>show) exactly where AI sits, and everywhere else stays plain code.</td></tr><tr class="ctx"><td class="num" data-n="6"></td><td class="num" data-n="6"></td><td class="code"><span class="sign"> </span>&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="7"></td><td class="num" data-n="7"></td><td class="code"><span class="sign"> </span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="8"></td><td class="code"><span class="sign">+</span>from typing import TypeVar</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="9"></td><td class="code"><span class="sign">+</span></td></tr><tr class="ctx"><td class="num" data-n="8"></td><td class="num" data-n="10"></td><td class="code"><span class="sign"> </span>import anthropic</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="11"></td><td class="code"><span class="sign">+</span>from pydantic import BaseModel</td></tr><tr class="ctx"><td class="num" data-n="9"></td><td class="num" data-n="12"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="10"></td><td class="num" data-n="13"></td><td class="code"><span class="sign"> </span># The models the frontend can choose between, cheapest first.</td></tr><tr class="ctx"><td class="num" data-n="11"></td><td class="num" data-n="14"></td><td class="code"><span class="sign"> </span>MODELS = {</td></tr><tr class="ctx"><td class="num" data-n="12"></td><td class="num" data-n="15"></td><td class="code"><span class="sign"> </span>    &quot;claude-haiku-5-5&quot;: &quot;Haiku 5.5&quot;,</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -29,8 +32,11 @@ def set_model(model: str) -&gt; None:</td></tr><tr class="ctx"><td class="num" data-n="29"></td><td class="num" data-n="32"></td><td class="code"><span class="sign"> </span>        raise ValueError(f&quot;Unknown model: {model}&quot;)</td></tr><tr class="ctx"><td class="num" data-n="30"></td><td class="num" data-n="33"></td><td class="code"><span class="sign"> </span>    current_model = model</td></tr><tr class="ctx"><td class="num" data-n="31"></td><td class="num" data-n="34"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="32"></td><td class="num" data-n="35"></td><td class="code"><span class="sign"> </span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="36"></td><td class="code"><span class="sign">+</span>Schema = TypeVar(&quot;Schema&quot;, bound=BaseModel)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="37"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="38"></td><td class="code"><span class="sign">+</span></td></tr><tr class="ctx"><td class="num" data-n="33"></td><td class="num" data-n="39"></td><td class="code"><span class="sign"> </span>def reply(messages: list[dict], system: str = &quot;&quot;) -&gt; str:</td></tr><tr class="ctx"><td class="num" data-n="34"></td><td class="num" data-n="40"></td><td class="code"><span class="sign"> </span>    &quot;&quot;&quot;Send a conversation to Claude and return its text reply.&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="35"></td><td class="num" data-n="41"></td><td class="code"><span class="sign"> </span>    response = client.messages.create(</td></tr><tr class="ctx"><td class="num" data-n="36"></td><td class="num" data-n="42"></td><td class="code"><span class="sign"> </span>        model=current_model,</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -41,4 +47,23 @@ def reply(messages: list[dict], system: str = &quot;&quot;) -&gt; str:</td></tr><tr class="ctx"><td class="num" data-n="41"></td><td class="num" data-n="47"></td><td class="code"><span class="sign"> </span>    )</td></tr><tr class="ctx"><td class="num" data-n="42"></td><td class="num" data-n="48"></td><td class="code"><span class="sign"> </span>    if response.stop_reason == &quot;refusal&quot;:</td></tr><tr class="ctx"><td class="num" data-n="43"></td><td class="num" data-n="49"></td><td class="code"><span class="sign"> </span>        raise RuntimeError(&quot;Claude declined to respond&quot;)</td></tr><tr class="ctx"><td class="num" data-n="44"></td><td class="num" data-n="50"></td><td class="code"><span class="sign"> </span>    return &quot;&quot;.join(block.text for block in response.content if block.type == &quot;text&quot;)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="51"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="52"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="53"></td><td class="code"><span class="sign">+</span>def extract(schema: type[Schema], instructions: str, text: str) -&gt; Schema:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="54"></td><td class="code"><span class="sign">+</span>    &quot;&quot;&quot;Have Claude read `text` and fill in `schema`.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="55"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="56"></td><td class="code"><span class="sign">+</span>    The API constrains Claude&#x27;s answer to the schema, so what comes back is</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="57"></td><td class="code"><span class="sign">+</span>    always a valid instance: code can branch on its fields safely.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="58"></td><td class="code"><span class="sign">+</span>    &quot;&quot;&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="59"></td><td class="code"><span class="sign">+</span>    response = client.messages.parse(</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="60"></td><td class="code"><span class="sign">+</span>        model=current_model,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="61"></td><td class="code"><span class="sign">+</span>        max_tokens=4000,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="62"></td><td class="code"><span class="sign">+</span>        output_config={&quot;effort&quot;: &quot;low&quot;},</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="63"></td><td class="code"><span class="sign">+</span>        system=instructions,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="64"></td><td class="code"><span class="sign">+</span>        messages=[{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: text}],</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="65"></td><td class="code"><span class="sign">+</span>        output_format=schema,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="66"></td><td class="code"><span class="sign">+</span>    )</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="67"></td><td class="code"><span class="sign">+</span>    if response.stop_reason == &quot;refusal&quot;:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="68"></td><td class="code"><span class="sign">+</span>        raise RuntimeError(&quot;Claude declined to respond&quot;)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="69"></td><td class="code"><span class="sign">+</span>    return response.parsed_output</td></tr></table></div></div>
+</section>
+<section class="file" id="file-2" data-path="backend/phone.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+5</span> <span class="d">−0</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span>
+    <span class="path">backend/phone.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -65,4 +65,9 @@ def as_messages(transcript: list[Turn], me: str) -&gt; list[dict]:</td></tr><tr class="ctx"><td class="num" data-n="65"></td><td class="num" data-n="65"></td><td class="code"><span class="sign"> </span>    for turn in transcript:</td></tr><tr class="ctx"><td class="num" data-n="66"></td><td class="num" data-n="66"></td><td class="code"><span class="sign"> </span>        role = &quot;assistant&quot; if turn.speaker == me else &quot;user&quot;</td></tr><tr class="ctx"><td class="num" data-n="67"></td><td class="num" data-n="67"></td><td class="code"><span class="sign"> </span>        messages.append({&quot;role&quot;: role, &quot;content&quot;: turn.text})</td></tr><tr class="ctx"><td class="num" data-n="68"></td><td class="num" data-n="68"></td><td class="code"><span class="sign"> </span>    return messages</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="69"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="70"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="71"></td><td class="code"><span class="sign">+</span>def as_text(transcript: list[Turn]) -&gt; str:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="72"></td><td class="code"><span class="sign">+</span>    &quot;&quot;&quot;The transcript as plain text, for Claude to read afterwards.&quot;&quot;&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="73"></td><td class="code"><span class="sign">+</span>    return &quot;\n&quot;.join(f&quot;{&#x27;Us&#x27; if t.speaker == &#x27;us&#x27; else &#x27;Them&#x27;}: {t.text}&quot; for t in transcript)</td></tr></table></div></div>
+</section>
+</div>
+<script>
+const key = (p) => 'viewed:' + location.pathname + ':' + p;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v ? localStorage.setItem(k, '1') : localStorage.removeItem(k); } catch {} },
+};
+function setOpen(file, open) {
+  file.classList.toggle('closed', !open);
+  file.querySelector('.chev').setAttribute('aria-expanded', String(open));
+}
+document.querySelectorAll('.file').forEach((file) => {
+  const box = file.querySelector('[data-viewed]');
+  if (store.get(key(file.dataset.path))) { box.checked = true; setOpen(file, false); }
+  file.querySelector('.file-head').addEventListener('click', (e) => {
+    if (e.target.closest('.viewed')) return;
+    setOpen(file, file.classList.contains('closed'));
+  });
+  box.addEventListener('change', () => {
+    store.set(key(file.dataset.path), box.checked);
+    setOpen(file, !box.checked);
+  });
+  const reveal = file.querySelector('[data-reveal]');
+  if (reveal) reveal.addEventListener('click', () => {
+    file.querySelector('.hidden-diff').hidden = false;
+    reveal.closest('.notice').remove();
+  });
+});
+document.querySelectorAll('[data-all]').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('.file').forEach((f) => setOpen(f, btn.dataset.all === 'open'));
+}));
+</script>
+</body>
+</html>

@@ -66,3 +66,8 @@ def as_messages(transcript: list[Turn], me: str) -> list[dict]:
         role = "assistant" if turn.speaker == me else "user"
         messages.append({"role": role, "content": turn.text})
     return messages
+
+
+def as_text(transcript: list[Turn]) -> str:
+    """The transcript as plain text, for Claude to read afterwards."""
+    return "\n".join(f"{'Us' if t.speaker == 'us' else 'Them'}: {t.text}" for t in transcript)
