@@ -65,6 +65,9 @@ SupplierStatus = Literal[
     "cannot_serve",  # a clear no on something we need (see `note`)
     "can_serve",  # yes to everything we need
     "unclear",  # we talked, but couldn't tell
+    "call_back",  # no answer or unclear the first time: we'll call once more
+    "dropped",  # we booked them, then stopped working with them: they still have her details
+    "cancelled",  # told the order is off (by phone, or in writing)
 ]
 
 
@@ -128,6 +131,7 @@ TaskKind = Literal[
     "update_patient",
     "reschedule_delivery",
     "check_delivered",
+    "cancel_with_supplier",
 ]
 
 # Which version of the (mock) outside world this case runs against. See world.py.

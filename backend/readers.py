@@ -233,6 +233,24 @@ Then, judging only by what she said:
 - problem: anything wrong with it or the delivery, in a few words, or null if all is well."""
 
 
+class CancellationCallOutcome(BaseModel):
+    """What a call told us about cancelling an order with a supplier we dropped."""
+
+    summary: str
+    cancelled: YesNo  # did they confirm they won't deliver or bill for it?
+
+
+READ_CANCELLATION_CALL = """\
+You are reading the transcript of a call we made to a medical equipment supplier,
+telling them a patient's order is cancelled because another supplier is providing it.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
+
+Then:
+- cancelled: did they clearly confirm they've cancelled it, and won't deliver or bill
+  for it? "yes" only if they said so; "unclear" if they were vague or deferred it."""
+
+
 class RescheduleCallOutcome(BaseModel):
     """What a call told us about moving the delivery date."""
 

@@ -80,6 +80,14 @@ def call(persona: Persona, goal: str, facts: str, today: str = "") -> list[Turn]
     return transcript
 
 
+def send_fax(number: str, text: str) -> None:
+    """Send a fax from our side. MOCK: there's no fax line, so nothing is sent.
+
+    A real version would go through an e-fax service and keep the delivery
+    receipt. For now, the case timeline is the only record that we sent it.
+    """
+
+
 def as_messages(transcript: list[Turn], me: str) -> list[dict]:
     """The call so far, from one side's point of view: their lines are 'assistant'."""
     messages = [{"role": "user", "content": "(The phone rings and you pick up.)"}] if me == "them" else []

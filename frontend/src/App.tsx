@@ -61,7 +61,7 @@ type Turn = { speaker: "us" | "them"; text: string };
 
 type Call = { at: string; party: string; transcript: Turn[] };
 
-type SupplierStatus = "not_called" | "no_answer" | "cannot_serve" | "can_serve" | "unclear";
+type SupplierStatus = "not_called" | "no_answer" | "cannot_serve" | "can_serve" | "unclear" | "call_back" | "dropped" | "cancelled";
 
 type Supplier = { id: string; name: string; phone: string; address: string; status: SupplierStatus; note: string | null };
 
@@ -95,7 +95,8 @@ type TaskKind =
   | "confirm_with_supplier"
   | "update_patient"
   | "reschedule_delivery"
-  | "check_delivered";
+  | "check_delivered"
+  | "cancel_with_supplier";
 
 type Task = { due: string; kind: TaskKind };
 
@@ -110,6 +111,7 @@ const TASK_LABEL: Record<TaskKind, string> = {
   update_patient: "Confirm the delivery with Eleanor",
   reschedule_delivery: "Ask the supplier to move the date",
   check_delivered: "Check the wheelchair arrived",
+  cancel_with_supplier: "Cancel the order with a dropped supplier",
 };
 
 const CASE_ID = "eleanor";
@@ -914,6 +916,9 @@ const SUPPLIER_STATUS: Record<SupplierStatus, { label: string; dot: string; chip
   cannot_serve: { label: "Can't serve", dot: "bg-rose-400", chip: "bg-rose-50 text-rose-700" },
   can_serve: { label: "Can serve", dot: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700" },
   unclear: { label: "Unclear", dot: "bg-violet-400", chip: "bg-violet-50 text-violet-700" },
+  call_back: { label: "Calling back", dot: "bg-amber-400", chip: "bg-amber-50 text-amber-700" },
+  dropped: { label: "Dropped", dot: "bg-rose-400", chip: "bg-rose-50 text-rose-700" },
+  cancelled: { label: "Cancelled", dot: "bg-slate-400", chip: "bg-slate-100 text-slate-600" },
 };
 
 // "1820 N Clark St, Chicago, IL 60614" -> "Chicago 60614"

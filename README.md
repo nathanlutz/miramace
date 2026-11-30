@@ -34,7 +34,7 @@ Open http://localhost:5173.
    | The supplier can't serve her | Not taking new patients, out of stock, no answer: move to the next supplier |
    | The patient goes quiet | Eleanor misses the first call; we try again 3 hours later |
    | Confused about what she owes | Mira gives her a real estimate ($125.60) and how it's made up, using only figures the code worked out |
-   | Says yes, then goes silent | Northside agrees, then stops answering: dropped after 2 missed calls, backup booked |
+   | Says yes, then goes silent | Northside agrees, then stops answering: dropped after 2 missed calls, sent a written cancellation (so she isn't sent or billed for two chairs), backup booked |
 
    It ends with **Case complete. No care advocate was needed.**
 
@@ -58,15 +58,19 @@ backend/
   engine.py    what happens next: runs tasks as they come due; every decision is plain code
   phone.py     places a call: Claude ("Mira") talks to whoever picks up, returns the transcript
   readers.py   what Claude fills in after each call (schemas + instructions; structured outputs)
+  checks.py    plain-code checks on Claude: what it read was really said; Mira quotes only our figures
   llm.py       the only file that talks to Claude
   world.py     MOCK: the doctor's office, the 12 suppliers and Eleanor, each played by Claude
-  tests/       35 tests of the decisions, with Claude and the phone stubbed out
+  tests/       47 tests of the decisions, the checks and the mock, with Claude and the phone stubbed out
 frontend/      React + TypeScript + Vite + Tailwind (one page)
 ```
 
 **Where AI sits:** Claude *talks* (`phone.py`) and *reads* (`readers.py`), and nothing else.
 Everything that decides what happens (what's due, retries, the billing-code check, which
-supplier, when to escalate) is ordinary code in `engine.py`, covered by tests that run offline:
+supplier, when to escalate) is ordinary code in `engine.py`, covered by tests that run offline.
+And the code doesn't take Claude's word for anything it acts on (`checks.py`): a billing code,
+fax number or date Claude read off a call is used only if it was actually said on the call, and
+any dollar figure Mira says that we didn't give her goes to a care advocate.
 
 ```bash
 cd backend && uv run pytest
@@ -77,8 +81,8 @@ cd backend && uv run pytest
 | Real | Mocked |
 |---|---|
 | Every Claude call (our caller, the people it calls, the reading of each call) | The phone line: both sides are text, played by Claude |
-| The decisions, retries and escalations | Everyone outside our system: personas with scripted behaviour (`world.py`) |
-| The supplier directory from the take-home | Faxing: the office *says* it faxed; the supplier confirms receipt on a later call |
+| The decisions, retries and escalations | Everyone outside our system: personas with scripted behaviour (`world.py`). They answer from what was actually said on earlier calls, not from a script per call number: if our side never points out the wrong code, the order stays wrong and the wrong chair arrives |
+| The supplier directory from the take-home | Faxing: the office faxes whatever order it has to whatever number Mira gave it (in the mock), and the supplier's copy is checked on a later call. Our own cancellation fax is a stub (`phone.send_fax`) |
 | The cost arithmetic (deductible first, then 20%) | Medicare's numbers: the approved amount for K0001 (fee schedule) and how much of her deductible is left (eligibility check). Made-up values in `world.py` |
 | | Time: a simulated clock per case, so days pass in seconds |
 | | Intake details the take-home didn't list but any real intake captures: date of birth, phone, address, Medicare number, and a signed release letting the care team act for her. They're marked `ASSUMED` in `case.py`; the values are made up (the Medicare number is CMS's published example) |

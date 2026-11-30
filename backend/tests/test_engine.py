@@ -34,9 +34,19 @@ def world(monkeypatch):
     class Script:
         answers = True  # does whoever we call pick up?
         outcomes: list = []  # what Claude "reads" from each answered call, in order
+        said: str | None = None  # what they said on the call; by default, everything the next outcome reads
+        we_said: str = ""  # what Mira said on the call
 
     script = Script()
-    monkeypatch.setattr(phone, "call", lambda **kw: [Turn(speaker="them", text="(stub)")] if script.answers else [])
+
+    def call(**kw):
+        if not script.answers:
+            return []
+        reads = script.outcomes[0].model_dump().values() if script.outcomes else []
+        said = script.said if script.said is not None else " ".join(str(v) for v in reads if isinstance(v, str))
+        return [Turn(speaker="them", text=said), Turn(speaker="us", text=script.we_said)]
+
+    monkeypatch.setattr(phone, "call", call)
 
     def extract(schema, instructions, text):
         outcome = script.outcomes.pop(0)
@@ -390,3 +400,84 @@ def test_patient_call_works_out_her_cost_before_calling(case, world):
     engine.call_patient(case)
     assert case.cost_estimate is not None
     assert case.cost_estimate.patient_share == Decimal("125.60")
+
+
+# ---------------------------------------------------------------------------
+# Checks on Claude: what it read must have been said; what Mira said must be ours
+# ---------------------------------------------------------------------------
+
+
+def test_a_code_nobody_said_is_not_trusted(case, world):
+    world.said = "Yes, Dr. Chen signed it."  # Claude "reads" K0001, but the office never said a code
+    world.outcomes = [order_call("signed", "K0001")]
+    engine.request_order(case)
+    assert case.order_status != "signed"
+    assert [t.kind for t in case.tasks] == ["request_order"]  # call back to get the code read to us
+    assert any("wasn't said on the call" in e.text for e in case.timeline)
+
+
+def test_a_misheard_fax_number_is_not_used(case, world):
+    ready_for_handoff(case)
+    engine.start_handoff(case)
+    case.tasks = []
+    world.said = "Yes, we'll deliver. Our fax is (312) 555-0149."
+    world.outcomes = [
+        BookingCallOutcome(summary="(stub)", will_deliver="yes", fax_number="(312) 555-0148", will_call_patient="yes", delivery_date=None)
+    ]
+    engine.book_delivery(case)
+    assert case.supplier(case.chosen_supplier).fax is None
+    assert case.escalations[-1].resume == "book_delivery"
+
+
+def test_a_dollar_figure_mira_made_up_goes_to_an_advocate(case, world):
+    case.order_status, case.suppliers[0].status = "signed", "can_serve"
+    world.we_said = "It'll be roughly $150 to $200."
+    world.outcomes = [
+        PatientCallOutcome(
+            summary="(stub)", agrees_to_plan="yes", understands_cost="yes", delivery_preference=None, concerns=None
+        )
+    ]
+    engine.call_patient(case)
+    assert "$150, $200" in case.escalations[-1].reason
+
+
+# ---------------------------------------------------------------------------
+# Callbacks and cancellations
+# ---------------------------------------------------------------------------
+
+
+def test_no_answers_and_unclear_suppliers_get_one_callback_before_escalating(case, world):
+    for s in case.suppliers:
+        s.status = "cannot_serve"
+    no_answer, unclear = case.suppliers[2], case.suppliers[5]
+    no_answer.status, unclear.status = "no_answer", "unclear"
+    case.record_call(no_answer.id, [], "no answer")
+    case.record_call(unclear.id, [Turn(speaker="them", text="hmm")], "unclear")
+
+    engine.call_next_supplier(case)  # the list is used up: call those two back tomorrow
+    assert (no_answer.status, unclear.status) == ("call_back", "call_back")
+    assert [t.kind for t in case.tasks] == ["call_next_supplier"] and not case.escalations
+
+    world.answers = False
+    case.tasks = []
+    engine.call_next_supplier(case)  # first callback: no answer again
+    engine.call_next_supplier(case)  # second callback: no answer again
+    case.tasks = []
+    engine.call_next_supplier(case)  # nobody left to try: now it's a person's job
+    assert "called back" in case.escalations[-1].reason
+
+
+def test_a_dropped_supplier_that_was_booked_is_told_the_order_is_off(case, world):
+    ready_for_handoff(case)
+    first = case.suppliers[0]
+    first.fax = "(312) 555-0149"  # booked: they have her details
+    case.chosen_supplier, case.delivery_status = first.id, "order_sent"
+    first.missed_calls = 1
+    world.answers = False
+    engine.confirm_with_supplier(case)  # second missed call: dropped
+    assert first.status == "dropped"
+    assert "cancel_with_supplier" in [t.kind for t in case.tasks]
+
+    engine.cancel_with_supplier(case)  # they don't answer: it goes in writing
+    assert first.status == "cancelled"
+    assert "written cancellation" in case.timeline[-1].text

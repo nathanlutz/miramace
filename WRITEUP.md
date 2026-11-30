@@ -6,7 +6,7 @@ The whole loop, end to end. The system chases Dr. Chen's office for the written 
 catches a wrong billing code on it), calls suppliers until two can serve Eleanor, explains the
 plan and her cost to her, books a supplier, gets the order faxed and confirmed, switches to the
 backup when that supplier goes silent, updates Eleanor, and confirms delivery. On the take-home's
-case it reaches **"Case complete"** in 9 simulated days: 12 steps, 19 calls, about 3 minutes on
+case it reaches **"Case complete"** in 8 simulated days: 12 steps, 20 calls, about 3.5 minutes on
 Haiku 5.5, **with no human involved**. All five failure modes from the take-home happen on
 purpose, and the system recovers from each. A second scenario (Eleanor misses three calls) shows
 the other path: it escalates, an advocate resolves it, and the system picks back up.
@@ -50,13 +50,21 @@ and it runs even if Claude's label disagrees. It never decides whether a supplie
 four answers must be "yes") or whether to escalate. It never does the money: code works out
 Eleanor's share from Medicare's approved amount and her remaining deductible, and Mira may quote
 only those figures. Those are the decisions where a wrong answer costs Eleanor money or time, so
-they're plain code, covered by **35 tests that stub Claude out and run offline in under a second**.
+they're plain code, covered by **47 tests that stub Claude out and run offline in under a second**.
+
+**And code checks Claude's work** (`checks.py`). A billing code, fax number or date Claude reads
+off a call is used only if it was actually said on that call; otherwise it's treated as not given,
+and the usual retry or escalation takes over. The fax check matters most: her order and Medicare
+number go to that number. After every call, any dollar figure Mira said that isn't in her facts
+goes to an advocate, because a wrong amount is how "confused about what she owes" starts.
 
 **Escalation is explicit and rare.** Each trigger is one named `case.escalate(...)` line, for
 example: the order is refused or unreadable, five office calls without a usable order, no
-supplier can serve her, three missed calls to Eleanor, or she's unsure about cost. Most triggers
+supplier can serve her even after calling back the ones that didn't answer, three missed calls
+to Eleanor, or she's unsure about cost. Most triggers
 carry a retry the system runs once the advocate resolves the item. Recoverable problems never
-escalate: out of stock, "we never got it", a wrong code, a supplier going silent.
+escalate: out of stock, "we never got it", a wrong code, a supplier going silent (which also gets
+a cancellation, by phone or in writing, so she isn't sent or billed for two chairs).
 
 **Privacy:** each party gets the minimum it needs. Suppliers being screened hear only her ZIP
 code; her address, date of birth and Medicare number go only to the supplier she chose.
@@ -69,13 +77,16 @@ errors:
   labelled intake assumptions.
 - Claude-played counterparties also improvise obstacles when their scripts are vague. Each time,
   the system escalated rather than guessed.
+- The mock itself can cheat. At first it was scripted by call number, so the office "corrected"
+  the order whether or not we'd asked. Now each persona answers from what was said on earlier
+  calls, so a mistake our side misses stays in the world. Otherwise a green demo proves nothing.
 
 ## The cut list
 
 - **Real voice.** Calls are text between two Claude conversations. The boundary is one function
   (`phone.call`), but phone menus, voicemail and inbound callbacks aren't modelled.
 - **Real fax and data.** "Faxing" is the office saying so, and receipt is verified on the next
-  supplier call. Medicare's approved amount for K0001 and Eleanor's remaining deductible are
+  supplier call. Our cancellation fax is a stub with no delivery receipt. Medicare's approved amount for K0001 and Eleanor's remaining deductible are
   made-up numbers standing in for the fee schedule and Medicare's eligibility check, though the
   arithmetic on them is real. There's no supplier-enrollment check: the directory is taken as given.
 - **Rental vs. purchase.** Manual wheelchairs can be rented month by month (capped rental). I

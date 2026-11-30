@@ -14,12 +14,15 @@ import re
 from datetime import datetime, timedelta
 from decimal import Decimal
 
+import checks
 import llm
 import phone
 import world
-from case import Case, CostEstimate, Supplier, Task, TaskKind
+from case import Case, CostEstimate, Supplier, Task, TaskKind, Turn
+from phone import Persona
 from readers import (
     READ_BOOKING_CALL,
+    READ_CANCELLATION_CALL,
     READ_DELIVERY_CHECK_CALL,
     READ_PATIENT_UPDATE_CALL,
     READ_RESCHEDULE_CALL,
@@ -30,6 +33,7 @@ from readers import (
     READ_SUPPLIER_CHECK_CALL,
     SUPPLIER_REQUIREMENTS,
     BookingCallOutcome,
+    CancellationCallOutcome,
     DeliveryCheckCallOutcome,
     PatientUpdateCallOutcome,
     RescheduleCallOutcome,
@@ -62,6 +66,10 @@ CONSENT_FACT = (
 SUPPLIERS_WANTED = 2
 # Suppliers are called one at a time, with a gap between calls.
 BETWEEN_SUPPLIER_CALLS = timedelta(minutes=30)
+
+# If the whole list is used up and nobody can serve her, call back the suppliers
+# who didn't answer or weren't clear, once, the next day.
+SUPPLIER_CALLBACK_AFTER = timedelta(days=1)
 
 # If the patient doesn't pick up, try again later the same day, up to a limit.
 PATIENT_RETRY_AFTER = timedelta(hours=3)
@@ -136,9 +144,11 @@ def request_order(case: Case) -> None:
         goal = f"Get {case.pcp.name}'s office to issue a signed written order for a {needed}, and find out when it will be ready."
     goal += " If they say it's signed, ask them to read you the item and billing code written on it, so we can check it."
 
-    transcript = phone.call(
-        persona=world.pcp_front_desk(attempt),
-        today=today(case),
+    transcript = talk(
+        case,
+        party="pcp",
+        note=f"Called {case.pcp.practice} about the written order (call #{attempt}).",
+        persona=world.pcp_front_desk(case.calls),
         goal=goal,
         facts=(
             f"- Patient: {case.patient.name}, born {case.patient.date_of_birth}, {case.patient.insurance}\n"
@@ -151,7 +161,6 @@ def request_order(case: Case) -> None:
             f"- Our callback number, for them to reach us: {OUR_CALLBACK_NUMBER}"
         ),
     )
-    case.record_call("pcp", transcript, f"Called {case.pcp.practice} about the written order (call #{attempt}).")
 
     # Claude reads the call. Code decides what to do about it.
     outcome = llm.extract(OrderCallOutcome, READ_ORDER_CALL, phone.as_text(transcript))
@@ -159,7 +168,9 @@ def request_order(case: Case) -> None:
 
     # The billing code check is plain code, not Claude's judgement: a wrong code
     # means Medicare denies the claim, so it's caught here, before anything is sent.
+    # And the code must be one the office actually said, not one Claude filled in.
     code = normalize_code(outcome.order_code)
+    code = checked(case, "billing code", code, checks.heard_code(code, transcript))
     if code and code != case.equipment.hcpcs_code:
         case.order_status, case.order_code = "needs_correction", code
         follow_up_on_order(
@@ -211,11 +222,19 @@ def check_order(case: Case) -> None:
 
 
 def call_next_supplier(case: Case) -> None:
-    supplier = next((s for s in case.suppliers if s.status == "not_called"), None)
+    supplier = next((s for s in case.suppliers if s.status in ("not_called", "call_back")), None)
     if supplier is None:
         able = sum(1 for s in case.suppliers if s.status == "can_serve")
-        if able == 0:
-            case.escalate("Every supplier in the directory has been called, and none can serve Eleanor.")
+        # Before giving up, call back anyone who didn't answer or wasn't clear, once.
+        maybe = [s for s in case.suppliers if s.status in ("no_answer", "unclear") and case.calls_to(s.id) < 2]
+        if able == 0 and maybe:
+            for s in maybe:
+                s.status = "call_back"
+            names = ", ".join(s.name for s in maybe)
+            case.log("system", f"No supplier can serve Eleanor yet. Calling back the ones we couldn't settle ({names}) tomorrow.")
+            case.schedule("call_next_supplier", after=SUPPLIER_CALLBACK_AFTER)
+        elif able == 0:
+            case.escalate("Every supplier in the directory has been called (and called back), and none can serve Eleanor.")
         else:
             case.log("system", f"Every supplier in the directory has been called. {able} can serve Eleanor.")
             hand_off_when_ready(case)
@@ -233,9 +252,11 @@ def call_next_supplier(case: Case) -> None:
 
 
 def call_supplier(case: Case, supplier: Supplier) -> None:
-    transcript = phone.call(
-        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1),
-        today=today(case),
+    transcript = talk(
+        case,
+        party=supplier.id,
+        note=f"Called {supplier.name} to see if they can serve Eleanor.",
+        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1, case.calls),
         goal=(
             f"Find out whether this supplier can provide a {case.equipment.description.lower()} "
             f"({case.equipment.hcpcs_code}) for the patient. Ask all four: are they taking new "
@@ -259,7 +280,6 @@ def call_supplier(case: Case, supplier: Supplier) -> None:
         case.record_call(supplier.id, transcript, f"Called {supplier.name}: no answer.")
         return
 
-    case.record_call(supplier.id, transcript, f"Called {supplier.name} to see if they can serve Eleanor.")
 
     # Claude reads the call. Code decides what it means for this supplier.
     outcome = llm.extract(SupplierCallOutcome, READ_SUPPLIER_CALL, phone.as_text(transcript))
@@ -275,7 +295,8 @@ def call_supplier(case: Case, supplier: Supplier) -> None:
         # Not worth a person's time while other suppliers are left: move on to the next.
         supplier.status, supplier.note = "unclear", f"Unclear: {', '.join(unclear)}"
     else:
-        delivery = f" (delivery: {outcome.earliest_delivery})" if outcome.earliest_delivery else ""
+        earliest = checked(case, "delivery estimate", outcome.earliest_delivery, checks.heard_date(outcome.earliest_delivery, transcript))
+        delivery = f" (delivery: {earliest})" if earliest else ""
         supplier.status, supplier.note = "can_serve", f"Yes to everything{delivery}"
     case.log("system", f"{supplier.name}: {supplier.note}.")
 
@@ -318,9 +339,11 @@ def call_patient(case: Case) -> None:
     deductible_left = world.part_b_deductible_remaining(case.patient.medicare_number)
     if approved is not None and deductible_left is not None and case.cost_estimate is None:
         case.cost_estimate = estimate_cost(approved, deductible_left)
-    transcript = phone.call(
+    transcript = talk(
+        case,
+        party="patient",
+        note=f"Called Eleanor with the plan (call #{attempt}).",
         persona=world.patient(attempt, scenario=case.scenario),
-        today=today(case),
         goal=(
             "Tell the patient the plan and make sure she's comfortable with it: "
             f"(1) {case.pcp.name} signed the order for her wheelchair. "
@@ -351,7 +374,6 @@ def call_patient(case: Case) -> None:
         return patient_missed_call(case, retry="call_patient")
     case.patient_missed_calls = 0
     case.supplier_told_to_patient = supplier.id
-    case.record_call("patient", transcript, f"Called Eleanor with the plan (call #{attempt}).")
 
     # Claude reads the call. Code decides what it means.
     outcome = llm.extract(PatientCallOutcome, READ_PATIENT_CALL, phone.as_text(transcript))
@@ -400,14 +422,16 @@ def start_handoff(case: Case) -> None:
 
 def book_delivery(case: Case) -> None:
     supplier = case.supplier(case.chosen_supplier)
-    transcript = phone.call(
-        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1),
-        today=today(case),
+    transcript = talk(
+        case,
+        party=supplier.id,
+        note=f"Called {supplier.name} to book the delivery.",
+        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1, case.calls),
         goal=(
             f"The patient has chosen you to deliver her {case.equipment.description.lower()} "
             f"({case.equipment.hcpcs_code}). Set up the delivery: give them her details and delivery "
             "preference, and confirm they'll bill Medicare with assignment. Ask for: (1) their fax number, "
-            f"so {case.pcp.name}'s office can send them the signed order; (2) that they call her to set a "
+            f"so {case.pcp.name}'s office can send them the signed order (read it back to them to check); (2) that they call her to set a "
             "delivery date and tell her the exact amount she'll owe before delivering (we told her they "
             "would); (3) roughly when they expect to deliver."
         ),
@@ -426,19 +450,22 @@ def book_delivery(case: Case) -> None:
     )
     if not transcript:
         return supplier_missed_call(case, supplier, retry="book_delivery")
-    case.record_call(supplier.id, transcript, f"Called {supplier.name} to book the delivery.")
 
     outcome = llm.extract(BookingCallOutcome, READ_BOOKING_CALL, phone.as_text(transcript))
     case.log("ai", outcome.summary)
 
+    # Her signed order (with her Medicare number) goes to this fax: it must be a real
+    # number the supplier said, not one Claude misheard or made up.
+    fax = checked(case, "fax number", outcome.fax_number, checks.heard_fax(outcome.fax_number, transcript))
+    date = checked(case, "delivery date", outcome.delivery_date, checks.heard_date(outcome.delivery_date, transcript))
     if outcome.will_deliver != "yes":
         drop_supplier(case, supplier, "Wouldn't book the delivery")
-    elif not outcome.fax_number:
-        case.escalate(f"{supplier.name} agreed to deliver, but we didn't get a fax number for the order.", resume="book_delivery")
+    elif not fax:
+        case.escalate(f"{supplier.name} agreed to deliver, but we didn't get a usable fax number for the order.", resume="book_delivery")
     else:
-        supplier.fax = outcome.fax_number
-        case.delivery_status, case.delivery_date = "booked", outcome.delivery_date
-        when = f" ({outcome.delivery_date})" if outcome.delivery_date else ""
+        supplier.fax = fax
+        case.delivery_status, case.delivery_date = "booked", date
+        when = f" ({date})" if date else ""
         case.log("system", f"{supplier.name} will deliver{when}. Asking {case.pcp.practice} to fax them the order.")
         case.schedule("send_order")
 
@@ -447,9 +474,11 @@ def send_order(case: Case) -> None:
     supplier = case.supplier(case.chosen_supplier)
     supplier.order_faxes += 1
     attempt = case.calls_to("pcp") + 1
-    transcript = phone.call(
-        persona=world.pcp_front_desk(attempt),
-        today=today(case),
+    transcript = talk(
+        case,
+        party="pcp",
+        note=f"Called {case.pcp.practice} to fax the order to {supplier.name}.",
+        persona=world.pcp_front_desk(case.calls),
         goal=(
             f"Ask the office to fax {case.pcp.name}'s signed order for {case.patient.name}'s "
             f"{case.equipment.description.lower()} ({case.equipment.hcpcs_code}) to {supplier.name} "
@@ -464,7 +493,6 @@ def send_order(case: Case) -> None:
             + f"- Our callback number, for them to reach us: {OUR_CALLBACK_NUMBER}"
         ),
     )
-    case.record_call("pcp", transcript, f"Called {case.pcp.practice} to fax the order to {supplier.name}.")
 
     outcome = llm.extract(SendOrderCallOutcome, READ_SEND_ORDER_CALL, phone.as_text(transcript))
     case.log("ai", outcome.summary)
@@ -479,9 +507,11 @@ def send_order(case: Case) -> None:
 
 def confirm_with_supplier(case: Case) -> None:
     supplier = case.supplier(case.chosen_supplier)
-    transcript = phone.call(
-        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1),
-        today=today(case),
+    transcript = talk(
+        case,
+        party=supplier.id,
+        note=f"Called {supplier.name} to check on the delivery.",
+        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1, case.calls),
         goal=(
             f"Follow up on {case.patient.name}'s delivery. Ask: (1) did they receive {case.pcp.name}'s "
             "signed order, and can they read you the item and billing code on it; (2) have they called her "
@@ -501,12 +531,13 @@ def confirm_with_supplier(case: Case) -> None:
     )
     if not transcript:
         return supplier_missed_call(case, supplier, retry="confirm_with_supplier")
-    case.record_call(supplier.id, transcript, f"Called {supplier.name} to check on the delivery.")
 
     outcome = llm.extract(SupplierCheckCallOutcome, READ_SUPPLIER_CHECK_CALL, phone.as_text(transcript))
     case.log("ai", outcome.summary)
 
     code = normalize_code(outcome.order_code)
+    code = checked(case, "billing code", code, checks.heard_code(code, transcript))
+    date = checked(case, "delivery date", outcome.delivery_date, checks.heard_date(outcome.delivery_date, transcript))
     if outcome.received_order == "unclear":
         # We couldn't tell (e.g. they wouldn't discuss it). Re-faxing blindly won't help.
         case.escalate(f"Couldn't confirm with {supplier.name} whether they have the order.", resume="confirm_with_supplier")
@@ -521,9 +552,9 @@ def confirm_with_supplier(case: Case) -> None:
         case.escalate(f"{supplier.name}'s copy of the order says {code}, not {case.equipment.hcpcs_code}.")
     else:
         case.delivery_status = "confirmed"
-        case.delivery_date = outcome.delivery_date or case.delivery_date
-        checked = f"its code ({code}) matches" if code else "they didn't read the code back"
-        case.log("system", f"{supplier.name} has the order ({checked}). Delivery: {case.delivery_date or 'date not given'}.")
+        case.delivery_date = date or case.delivery_date
+        readback = f"its code ({code}) matches" if code else "they didn't read the code back"
+        case.log("system", f"{supplier.name} has the order ({readback}). Delivery: {case.delivery_date or 'date not given'}.")
         if outcome.talked_to_patient != "yes":
             case.log("system", f"{supplier.name} hasn't reached Eleanor yet. We'll confirm the date with her ourselves.")
         case.schedule("update_patient")
@@ -534,7 +565,10 @@ def update_patient(case: Case) -> None:
     supplier = case.supplier(case.chosen_supplier)
     changed = case.supplier_told_to_patient not in (None, supplier.id)
     previous = case.supplier(case.supplier_told_to_patient).name if changed else None
-    transcript = phone.call(
+    transcript = talk(
+        case,
+        party="patient",
+        note="Called Eleanor to confirm her delivery.",
         persona=world.patient(
             case.calls_to("patient") + 1,
             topic="update",
@@ -542,7 +576,6 @@ def update_patient(case: Case) -> None:
             delivering=supplier.name,
             told_before=previous,
         ),
-        today=today(case),
         goal=(
             "Update the patient on her wheelchair delivery: "
             + (
@@ -571,10 +604,10 @@ def update_patient(case: Case) -> None:
         return patient_missed_call(case, retry="update_patient")
     case.patient_missed_calls = 0
     case.supplier_told_to_patient = supplier.id
-    case.record_call("patient", transcript, "Called Eleanor to confirm her delivery.")
 
     outcome = llm.extract(PatientUpdateCallOutcome, READ_PATIENT_UPDATE_CALL, phone.as_text(transcript))
     case.log("ai", outcome.summary)
+    outcome.requested_date = checked(case, "day she asked for", outcome.requested_date, checks.heard_date(outcome.requested_date, transcript))
 
     if outcome.date_works_for_her != "yes" and outcome.requested_date:
         # We move it for her: she shouldn't have to chase the supplier herself.
@@ -601,9 +634,11 @@ def reschedule_delivery(case: Case) -> None:
     """Ask the supplier to move the delivery to the day Eleanor asked for."""
     supplier = case.supplier(case.chosen_supplier)
     case.reschedules += 1
-    transcript = phone.call(
-        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1),
-        today=today(case),
+    transcript = talk(
+        case,
+        party=supplier.id,
+        note=f"Called {supplier.name} to move the delivery date for Eleanor.",
+        persona=world.supplier(supplier, case.calls_to(supplier.id) + 1, case.calls),
         goal=(
             f"{case.patient.name} can't do the current delivery date ({case.delivery_date}). Ask them to move "
             f"it to {case.requested_delivery_date}, or the closest morning they can do, and confirm the new date."
@@ -619,10 +654,10 @@ def reschedule_delivery(case: Case) -> None:
     )
     if not transcript:
         return supplier_missed_call(case, supplier, retry="reschedule_delivery")
-    case.record_call(supplier.id, transcript, f"Called {supplier.name} to move the delivery date for Eleanor.")
 
     outcome = llm.extract(RescheduleCallOutcome, READ_RESCHEDULE_CALL, phone.as_text(transcript))
     case.log("ai", outcome.summary)
+    outcome.new_date = checked(case, "new delivery date", outcome.new_date, checks.heard_date(outcome.new_date, transcript))
 
     if outcome.agreed == "yes" and outcome.new_date:
         case.delivery_date = outcome.new_date
@@ -635,9 +670,16 @@ def reschedule_delivery(case: Case) -> None:
 def check_delivered(case: Case) -> None:
     """The last step: ask Eleanor whether the wheelchair arrived and is right."""
     supplier = case.supplier(case.chosen_supplier)
-    transcript = phone.call(
-        persona=world.patient(case.calls_to("patient") + 1, topic="delivered", scenario=case.scenario),
-        today=today(case),
+    transcript = talk(
+        case,
+        party="patient",
+        note="Called Eleanor to check her wheelchair arrived.",
+        persona=world.patient(
+            case.calls_to("patient") + 1,
+            topic="delivered",
+            scenario=case.scenario,
+            arrived=world.order_received(supplier, case.calls),
+        ),
         goal=(
             f"Check that her {case.equipment.description.lower()} from {supplier.name} arrived, that it's the "
             "right chair, and that everything is OK. If it all went well, thank her and let her know the "
@@ -653,7 +695,6 @@ def check_delivered(case: Case) -> None:
     if not transcript:
         return patient_missed_call(case, retry="check_delivered")
     case.patient_missed_calls = 0
-    case.record_call("patient", transcript, "Called Eleanor to check her wheelchair arrived.")
 
     outcome = llm.extract(DeliveryCheckCallOutcome, READ_DELIVERY_CHECK_CALL, phone.as_text(transcript))
     case.log("ai", outcome.summary)
@@ -698,7 +739,79 @@ def drop_supplier(case: Case, supplier: Supplier, why: str) -> None:
     supplier.status, supplier.note = "cannot_serve", why
     case.chosen_supplier, case.delivery_status, case.delivery_date = None, "not_started", None
     case.log("system", f"Dropping {supplier.name}: {why.lower()}. Moving on to the backup.")
+    if supplier.fax:
+        # They were booked, so they have her details and maybe her order. If we don't
+        # tell them it's off, she could get two chairs and Medicare two claims.
+        supplier.status = "dropped"
+        case.schedule("cancel_with_supplier")
     start_handoff(case)
+
+
+def cancel_with_supplier(case: Case) -> None:
+    """Tell each supplier we dropped that Eleanor's order is off: don't deliver, don't bill."""
+    for supplier in [s for s in case.suppliers if s.status == "dropped"]:
+        transcript = talk(
+            case,
+            party=supplier.id,
+            note=f"Called {supplier.name} to cancel Eleanor's order.",
+            persona=world.supplier(supplier, case.calls_to(supplier.id) + 1, case.calls),
+            goal=(
+                f"Tell them {case.patient.name}'s order for a {case.equipment.description.lower()} "
+                f"({case.equipment.hcpcs_code}) is cancelled: another supplier is providing it. Ask them not "
+                "to deliver it or bill Medicare for it, and to confirm they've cancelled it."
+            ),
+            facts=(
+                f"- Patient: {case.patient.name}, born {case.patient.date_of_birth}\n"
+                f"- We booked the delivery with them earlier; {case.pcp.practice} may have faxed them the order\n"
+                f"- Why it's off: {supplier.note}\n"
+                + CONSENT_FACT
+                + f"- Our callback number, for them to reach us: {OUR_CALLBACK_NUMBER}"
+            ),
+        )
+        if transcript:
+            outcome = llm.extract(CancellationCallOutcome, READ_CANCELLATION_CALL, phone.as_text(transcript))
+            case.log("ai", outcome.summary)
+            if outcome.cancelled == "yes":
+                supplier.status, supplier.note = "cancelled", "Order cancelled (confirmed by phone)"
+                case.log("system", f"{supplier.name} confirmed they've cancelled Eleanor's order.")
+                continue
+        else:
+            case.record_call(supplier.id, [], f"Called {supplier.name}: no answer.")
+        # No clear yes by phone: put it in writing, to the fax number they gave us.
+        phone.send_fax(
+            supplier.fax,
+            f"CANCELLATION: {case.patient.name} (DOB {case.patient.date_of_birth}), "
+            f"{case.equipment.description} {case.equipment.hcpcs_code}. Do not deliver. Do not bill Medicare. "
+            f"Questions: {OUR_CALLBACK_NUMBER}.",
+        )
+        supplier.status, supplier.note = "cancelled", "Order cancelled in writing (fax)"
+        case.log("system", f"Couldn't confirm by phone, so faxed {supplier.name} a written cancellation at {supplier.fax}: do not deliver, do not bill Medicare.")
+
+
+def talk(case: Case, party: str, note: str, persona: Persona, goal: str, facts: str) -> list[Turn]:
+    """Place a call: Mira talks to whoever answers (see phone.py).
+
+    If someone picks up, the call goes on the timeline, and we check that every
+    dollar figure Mira said is one we gave her. Telling Eleanor a wrong amount is
+    exactly how "confused about what she owes" starts, so a made-up figure goes to
+    a person to set straight.
+    """
+    transcript = phone.call(persona=persona, goal=goal, facts=facts, today=today(case))
+    if transcript:
+        case.record_call(party, transcript, note)
+        if invented := checks.money_not_given(transcript, facts):
+            case.escalate(
+                f"Mira said {', '.join(invented)} on this call, but that isn't a figure we gave her. "
+                "Someone should check what she said and set it straight."
+            )
+    return transcript
+
+
+def checked(case: Case, what: str, read: str | None, kept: str | None) -> str | None:
+    """Keep what Claude read only if the check kept it; say so on the timeline if not."""
+    if read and not kept:
+        case.log("system", f'Claude read the {what} as "{read}", but that wasn\'t said on the call. Treating it as not given.')
+    return kept
 
 
 def today(case: Case) -> str:
@@ -717,4 +830,5 @@ HANDLERS = {
     "update_patient": update_patient,
     "reschedule_delivery": reschedule_delivery,
     "check_delivered": check_delivered,
+    "cancel_with_supplier": cancel_with_supplier,
 }
