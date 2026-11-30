@@ -21,12 +21,22 @@ type Case = {
   pcp: { name: string; practice: string; phone: string };
   order_status: OrderStatus;
   timeline: TimelineEvent[];
+  tasks: Task[];
   now: string;
 };
 
 type Actor = "system" | "ai" | "advocate";
 
 type TimelineEvent = { at: string; actor: Actor; text: string };
+
+type TaskKind = "request_order" | "check_order";
+
+type Task = { due: string; kind: TaskKind };
+
+const TASK_LABEL: Record<TaskKind, string> = {
+  request_order: "Request the written order from the PCP",
+  check_order: "Check whether the order is signed",
+};
 
 const CASE_ID = "eleanor";
 
@@ -586,10 +596,11 @@ function ClockCard({ caseData, onAdvance }: { caseData: Case | null; onAdvance: 
               </p>
             </div>
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-2">
+          <div className="mt-4 grid grid-cols-3 gap-2">
             {[
               { label: "+1 hour", hours: 1 },
               { label: "+1 day", hours: 24 },
+              { label: "+1 week", hours: 168 },
             ].map((b) => (
               <button
                 key={b.hours}
@@ -601,11 +612,46 @@ function ClockCard({ caseData, onAdvance }: { caseData: Case | null; onAdvance: 
               </button>
             ))}
           </div>
-          <p className="mt-3 text-xs leading-relaxed text-slate-400">
-            Nothing reacts to time passing yet. The engine comes next.
-          </p>
+          <UpNext tasks={caseData.tasks} now={caseData.now} start={start} />
         </>
       )}
     </Card>
+  );
+}
+
+function untilLabel(dueIso: string, nowIso: string): string {
+  const hours = Math.round((Date.parse(dueIso) - Date.parse(nowIso)) / 3_600_000);
+  if (hours <= 0) return "due now";
+  if (hours < 24) return `in ${hours}h`;
+  const days = Math.round(hours / 24);
+  return `in ${days} day${days === 1 ? "" : "s"}`;
+}
+
+function UpNext({ tasks, now, start }: { tasks: Task[]; now: string; start: string }) {
+  const sorted = [...tasks].sort((a, b) => Date.parse(a.due) - Date.parse(b.due));
+  return (
+    <div className="mt-5 border-t border-slate-100 pt-4">
+      <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400">Up next</p>
+      {sorted.length === 0 ? (
+        <p className="text-xs text-slate-400">Nothing scheduled.</p>
+      ) : (
+        <ul className="space-y-2">
+          {sorted.map((t, i) => (
+            <li key={`${t.kind}-${t.due}-${i}`} className="flex items-start gap-2.5">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm leading-snug text-slate-700">{TASK_LABEL[t.kind] ?? t.kind}</p>
+                <p className="text-xs text-slate-400">
+                  Day {dayNumber(t.due, start)} · {formatSimTime(t.due)}
+                  <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-px font-medium text-slate-500">
+                    {untilLabel(t.due, now)}
+                  </span>
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

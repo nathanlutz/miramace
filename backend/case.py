@@ -65,6 +65,17 @@ class Event(BaseModel):
     text: str
 
 
+# The kinds of work the engine knows how to do. Each one has a handler in engine.py.
+TaskKind = Literal["request_order", "check_order"]
+
+
+class Task(BaseModel):
+    """A piece of work the engine will do once the case's clock reaches `due`."""
+
+    due: datetime
+    kind: TaskKind
+
+
 class Case(BaseModel):
     id: str
     patient: Patient
@@ -72,6 +83,7 @@ class Case(BaseModel):
     pcp: Physician
     order_status: OrderStatus
     timeline: list[Event] = []
+    tasks: list[Task] = []  # work still to do, in no particular order
 
     # Simulated time. Each case keeps its own clock, so a demo can skip ahead
     # days in seconds. In production this would simply be the real time.
@@ -81,11 +93,15 @@ class Case(BaseModel):
         """Record something that happened. The timeline is append-only."""
         self.timeline.append(Event(at=self.now, actor=actor, text=text))
 
-    def advance_clock(self, by: timedelta) -> None:
-        """Move this case's time forward. Time never goes backwards."""
-        if by <= timedelta(0):
-            raise ValueError("Can only move time forward")
-        self.now += by
+    def schedule(self, kind: TaskKind, after: timedelta = timedelta(0)) -> None:
+        """Queue up work for later (or for right now, if `after` is zero)."""
+        self.tasks.append(Task(due=self.now + after, kind=kind))
+
+    def move_clock_to(self, time: datetime) -> None:
+        """Set this case's time. Time never goes backwards."""
+        if time < self.now:
+            raise ValueError("Time can't go backwards")
+        self.now = time
 
 
 # ---------------------------------------------------------------------------
@@ -132,4 +148,6 @@ def eleanor_case() -> Case:
         now=datetime(2026, 11, 30, 9, 0, tzinfo=CHICAGO),
     )
     case.log("system", "Case opened from intake. PCP noted a verbal order; written order not yet submitted.")
+    # The signed order is the critical path: nothing gets paid without it. Start there.
+    case.schedule("request_order")
     return case

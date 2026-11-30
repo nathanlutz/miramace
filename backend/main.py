@@ -5,6 +5,8 @@ This file is just the HTTP layer. The real pieces live in their own files:
 
     case.py   -> the Case: everything we know about a patient's request,
                  its timeline of what has happened, and its simulated clock
+    engine.py -> runs a case's tasks as they come due; this is what moves
+                 a case forward on its own
 
 Endpoints:
 
@@ -14,7 +16,7 @@ Endpoints:
     GET  /api/cases/{id}         -> the current state of a case
     POST /api/cases/{id}/reset   -> put a case back to its starting state
     POST /api/cases/{id}/notes   -> a care advocate adds a note to the case's timeline
-    POST /api/cases/{id}/advance -> move the case's simulated clock forward
+    POST /api/cases/{id}/advance -> move the case's clock forward, running any tasks that come due
 
 Run it with:  uv run fastapi dev main.py
 """
@@ -25,6 +27,7 @@ import anthropic
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+import engine
 from case import Case, eleanor_case, load_case, save_case
 
 # The models the frontend can choose between, cheapest first.
@@ -97,14 +100,21 @@ def ask(request: AskRequest) -> AskResponse:
     return AskResponse(reply=ask_claude(request.prompt, request.model), model=request.model)
 
 
+def open_eleanor_case() -> Case:
+    """Start Eleanor's case from intake and do whatever is due right away."""
+    case = eleanor_case()
+    engine.run_until(case, case.now)
+    save_case(case)
+    return case
+
+
 def find_case(case_id: str) -> Case:
     """Load a case, or 404. Eleanor's case is created from intake on first use."""
     case = load_case(case_id)
     if case is None:
         if case_id != "eleanor":
             raise HTTPException(404, f"No case named {case_id}")
-        case = eleanor_case()
-        save_case(case)
+        case = open_eleanor_case()
     return case
 
 
@@ -121,9 +131,7 @@ def get_case(case_id: str) -> Case:
 def reset_case(case_id: str) -> Case:
     if case_id != "eleanor":
         raise HTTPException(404, f"No case named {case_id}")
-    case = eleanor_case()
-    save_case(case)
-    return case
+    return open_eleanor_case()
 
 
 @app.post("/api/cases/{case_id}/notes")
@@ -144,6 +152,6 @@ class AdvanceRequest(BaseModel):
 @app.post("/api/cases/{case_id}/advance")
 def advance(case_id: str, request: AdvanceRequest) -> Case:
     case = find_case(case_id)
-    case.advance_clock(timedelta(hours=request.hours))
+    engine.run_until(case, case.now + timedelta(hours=request.hours))
     save_case(case)
     return case
