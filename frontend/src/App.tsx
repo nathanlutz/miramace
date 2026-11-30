@@ -379,6 +379,10 @@ function CaseCard({
   working: string | null;
 }) {
   const [scenario, setScenario] = useState<Scenario>(c?.scenario ?? "as_written");
+  // Follow the case's scenario once it loads (and after each reset).
+  useEffect(() => {
+    if (c?.scenario) setScenario(c.scenario);
+  }, [c?.scenario]);
   if (!c) {
     return (
       <Card title="Case">
