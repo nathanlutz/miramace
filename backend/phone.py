@@ -22,7 +22,7 @@ MAX_TURNS = 16  # a safety net so a call can't go on forever
 
 # Who our caller is. It always says up front that it's an automated assistant:
 # people should know when they're talking to an AI, especially in healthcare.
-CALLER_NAME = "Alex"
+CALLER_NAME = "Mira"
 CALLER_INTRO = f"{CALLER_NAME}, an automated assistant with the patient's care team"
 
 SPEAKING_RULES = f"""\
