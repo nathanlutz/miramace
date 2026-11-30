@@ -21,6 +21,7 @@ type Case = {
   pcp: { name: string; practice: string; phone: string };
   order_status: OrderStatus;
   timeline: TimelineEvent[];
+  now: string;
 };
 
 type Actor = "system" | "ai" | "advocate";
@@ -49,6 +50,15 @@ export default function App() {
 
   async function resetCase() {
     const r = await fetch(`/api/cases/${CASE_ID}/reset`, { method: "POST" });
+    if (r.ok) setCaseData(await r.json());
+  }
+
+  async function advanceClock(hours: number) {
+    const r = await fetch(`/api/cases/${CASE_ID}/advance`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hours }),
+    });
     if (r.ok) setCaseData(await r.json());
   }
 
@@ -94,6 +104,7 @@ export default function App() {
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[320px_1fr]">
         <aside className="space-y-6">
           <CaseCard caseData={caseData} error={caseError} onReset={resetCase} />
+          <ClockCard caseData={caseData} onAdvance={advanceClock} />
           <SystemStatus health={health} model={model} />
         </aside>
         <div className="min-w-0 space-y-6">
@@ -428,15 +439,31 @@ const ACTOR: Record<Actor, { label: string; ring: string; chip: string; icon: Re
   },
 };
 
-function relativeTime(iso: string): string {
-  const seconds = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
-  if (seconds < 45) return "just now";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  return `${days}d ago`;
+const TZ = "America/Chicago";
+
+// Calendar date in Chicago, as YYYY-MM-DD, so day boundaries match local midnight.
+function chicagoDate(iso: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date(iso),
+  );
+}
+
+// Day 1 is the day the case opened.
+function dayNumber(iso: string, startIso: string): number {
+  const ms = Date.parse(chicagoDate(iso)) - Date.parse(chicagoDate(startIso));
+  return Math.round(ms / 86_400_000) + 1;
+}
+
+function formatSimTime(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" }).format(
+    new Date(iso),
+  );
+}
+
+function formatSimDate(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "long", month: "short", day: "numeric" }).format(
+    new Date(iso),
+  );
 }
 
 function Timeline({
@@ -448,13 +475,6 @@ function Timeline({
 }) {
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
-  const [, forceTick] = useState(0);
-
-  // Keep the "5m ago" labels fresh.
-  useEffect(() => {
-    const id = setInterval(() => forceTick((n) => n + 1), 30_000);
-    return () => clearInterval(id);
-  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -501,8 +521,8 @@ function Timeline({
                     <span className={`rounded px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider ${a.chip}`}>
                       {a.label}
                     </span>
-                    <time className="text-xs text-slate-400" dateTime={ev.at} title={new Date(ev.at).toLocaleString()}>
-                      {relativeTime(ev.at)}
+                    <time className="text-xs text-slate-400" dateTime={ev.at}>
+                      Day {dayNumber(ev.at, events[0].at)} · {formatSimTime(ev.at)}
                     </time>
                   </div>
                   <p className="mt-1 text-sm leading-relaxed text-slate-800">{ev.text}</p>
@@ -529,6 +549,63 @@ function Timeline({
           {saving ? "Adding…" : "Add note"}
         </button>
       </form>
+    </Card>
+  );
+}
+
+function ClockCard({ caseData, onAdvance }: { caseData: Case | null; onAdvance: (hours: number) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+
+  async function step(hours: number) {
+    setBusy(true);
+    await onAdvance(hours);
+    setBusy(false);
+  }
+
+  const start = caseData?.timeline[0]?.at ?? caseData?.now;
+
+  return (
+    <Card title="Clock">
+      {!caseData || !start ? (
+        <div className="h-14 animate-pulse rounded-lg bg-slate-100" />
+      ) : (
+        <>
+          <div className="flex items-baseline justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Simulated time</p>
+              <p className="mt-0.5 text-2xl font-semibold tabular-nums text-slate-900">
+                Day {dayNumber(caseData.now, start)}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-sm font-medium text-slate-700">{formatSimDate(caseData.now)}</p>
+              <p className="text-xs tabular-nums text-slate-500">
+                {new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(
+                  new Date(caseData.now),
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            {[
+              { label: "+1 hour", hours: 1 },
+              { label: "+1 day", hours: 24 },
+            ].map((b) => (
+              <button
+                key={b.hours}
+                onClick={() => step(b.hours)}
+                disabled={busy}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-wait disabled:opacity-60"
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-slate-400">
+            Nothing reacts to time passing yet. The engine comes next.
+          </p>
+        </>
+      )}
     </Card>
   );
 }

@@ -6,13 +6,17 @@ the engine) all read and update a Case. It's saved as a JSON file so the
 state survives restarts and is easy to inspect by hand.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
 CASES_DIR = Path(__file__).parent / "data" / "cases"
+
+# Everyone involved (Eleanor, her PCP, the suppliers) is in Chicago.
+CHICAGO = ZoneInfo("America/Chicago")
 
 
 # ---------------------------------------------------------------------------
@@ -69,10 +73,19 @@ class Case(BaseModel):
     order_status: OrderStatus
     timeline: list[Event] = []
 
+    # Simulated time. Each case keeps its own clock, so a demo can skip ahead
+    # days in seconds. In production this would simply be the real time.
+    now: datetime
+
     def log(self, actor: Actor, text: str) -> None:
         """Record something that happened. The timeline is append-only."""
-        now = datetime.now(timezone.utc)
-        self.timeline.append(Event(at=now, actor=actor, text=text))
+        self.timeline.append(Event(at=self.now, actor=actor, text=text))
+
+    def advance_clock(self, by: timedelta) -> None:
+        """Move this case's time forward. Time never goes backwards."""
+        if by <= timedelta(0):
+            raise ValueError("Can only move time forward")
+        self.now += by
 
 
 # ---------------------------------------------------------------------------
@@ -115,6 +128,8 @@ def eleanor_case() -> Case:
             phone="(312) 555-0198",
         ),
         order_status="verbal_only",
+        # The case starts on a Monday morning, when offices are open.
+        now=datetime(2026, 11, 30, 9, 0, tzinfo=CHICAGO),
     )
     case.log("system", "Case opened from intake. PCP noted a verbal order; written order not yet submitted.")
     return case

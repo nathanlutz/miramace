@@ -4,7 +4,7 @@ Backend for the DME coordination prototype.
 This file is just the HTTP layer. The real pieces live in their own files:
 
     case.py   -> the Case: everything we know about a patient's request,
-                 plus its timeline of what has happened
+                 its timeline of what has happened, and its simulated clock
 
 Endpoints:
 
@@ -14,13 +14,16 @@ Endpoints:
     GET  /api/cases/{id}         -> the current state of a case
     POST /api/cases/{id}/reset   -> put a case back to its starting state
     POST /api/cases/{id}/notes   -> a care advocate adds a note to the case's timeline
+    POST /api/cases/{id}/advance -> move the case's simulated clock forward
 
 Run it with:  uv run fastapi dev main.py
 """
 
+from datetime import timedelta
+
 import anthropic
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from case import Case, eleanor_case, load_case, save_case
 
@@ -130,5 +133,17 @@ def add_note(case_id: str, request: NoteRequest) -> Case:
         raise HTTPException(400, "Note is empty")
     case = find_case(case_id)
     case.log("advocate", text)
+    save_case(case)
+    return case
+
+
+class AdvanceRequest(BaseModel):
+    hours: int = Field(gt=0, le=24 * 14)  # up to two weeks at a time
+
+
+@app.post("/api/cases/{case_id}/advance")
+def advance(case_id: str, request: AdvanceRequest) -> Case:
+    case = find_case(case_id)
+    case.advance_clock(timedelta(hours=request.hours))
     save_case(case)
     return case
