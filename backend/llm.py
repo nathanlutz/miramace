@@ -15,15 +15,25 @@ MODELS = {
 }
 DEFAULT_MODEL = "claude-haiku-5-5"
 
+# The model every Claude call uses. The model picker in the UI changes it.
+current_model = DEFAULT_MODEL
+
 # Credentials come from the environment: ANTHROPIC_API_KEY if set,
 # otherwise the profile from `ant auth login`.
 client = anthropic.Anthropic()
 
 
-def reply(messages: list[dict], system: str = "", model: str = DEFAULT_MODEL) -> str:
+def set_model(model: str) -> None:
+    global current_model
+    if model not in MODELS:
+        raise ValueError(f"Unknown model: {model}")
+    current_model = model
+
+
+def reply(messages: list[dict], system: str = "") -> str:
     """Send a conversation to Claude and return its text reply."""
     response = client.messages.create(
-        model=model,
+        model=current_model,
         max_tokens=4000,
         output_config={"effort": "low"},
         system=system,

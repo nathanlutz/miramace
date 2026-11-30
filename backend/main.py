@@ -14,8 +14,8 @@ This file is just the HTTP layer. The real pieces live in their own files:
 Endpoints:
 
     GET  /api/health             -> is the server up?
-    GET  /api/models             -> which Claude models can the frontend pick from?
-    POST /api/ask                -> send a prompt to Claude, get the reply back
+    GET  /api/models             -> the Claude models to pick from, and which one is in use
+    PUT  /api/model              -> switch the model every Claude call uses
     GET  /api/cases/{id}         -> the current state of a case
     POST /api/cases/{id}/reset   -> put a case back to its starting state
     POST /api/cases/{id}/notes   -> a care advocate adds a note to the case's timeline
@@ -41,16 +41,6 @@ app = FastAPI(title="DME Coordinator")
 # ---------------------------------------------------------------------------
 
 
-class AskRequest(BaseModel):
-    prompt: str
-    model: str = llm.DEFAULT_MODEL
-
-
-class AskResponse(BaseModel):
-    reply: str
-    model: str
-
-
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True}
@@ -59,20 +49,22 @@ def health() -> dict:
 @app.get("/api/models")
 def models() -> dict:
     return {
-        "default": llm.DEFAULT_MODEL,
+        "current": llm.current_model,
         "models": [{"id": id, "name": name} for id, name in llm.MODELS.items()],
     }
 
 
-@app.post("/api/ask")
-def ask(request: AskRequest) -> AskResponse:
-    if request.model not in llm.MODELS:
-        raise HTTPException(400, f"Unknown model: {request.model}")
+class ModelRequest(BaseModel):
+    model: str
+
+
+@app.put("/api/model")
+def set_model(request: ModelRequest) -> dict:
     try:
-        reply = llm.reply([{"role": "user", "content": request.prompt}], model=request.model)
-    except RuntimeError as error:
-        reply = f"({error}.)"
-    return AskResponse(reply=reply, model=request.model)
+        llm.set_model(request.model)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    return {"current": llm.current_model}
 
 
 def open_eleanor_case() -> Case:

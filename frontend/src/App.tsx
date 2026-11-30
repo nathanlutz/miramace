@@ -2,14 +2,6 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 type Health = "checking" | "up" | "down";
 
-type Exchange = {
-  prompt: string;
-  reply?: string;
-  model?: string;
-  error?: string;
-  ms?: number;
-};
-
 type ModelOption = { id: string; name: string };
 
 type OrderStatus = "verbal_only" | "requested" | "signed";
@@ -63,6 +55,16 @@ export default function App() {
       .catch((e) => setCaseError(String(e)));
   }, [health, caseData]);
 
+  // The picker sets the model the backend uses for every Claude call.
+  async function chooseModel(id: string) {
+    const r = await fetch("/api/model", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: id }),
+    });
+    if (r.ok) setModel((await r.json()).current);
+  }
+
   async function resetCase() {
     const r = await fetch(`/api/cases/${CASE_ID}/reset`, { method: "POST" });
     if (r.ok) setCaseData(await r.json());
@@ -91,9 +93,9 @@ export default function App() {
     if (health !== "up" || models.length) return;
     fetch("/api/models")
       .then((r) => r.json())
-      .then((data: { default: string; models: ModelOption[] }) => {
+      .then((data: { current: string; models: ModelOption[] }) => {
         setModels(data.models);
-        setModel((current) => current || data.default);
+        setModel(data.current);
       })
       .catch(() => {});
   }, [health, models.length]);
@@ -115,7 +117,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      <Header health={health} models={models} model={model} onModelChange={setModel} />
+      <Header health={health} models={models} model={model} onModelChange={chooseModel} />
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[320px_1fr]">
         <aside className="space-y-6">
           <CaseCard caseData={caseData} error={caseError} onReset={resetCase} />
@@ -124,7 +126,6 @@ export default function App() {
         </aside>
         <div className="min-w-0 space-y-6">
           <Timeline caseData={caseData} onAddNote={addNote} />
-          <AskClaude model={model} />
         </div>
       </main>
     </div>
@@ -346,87 +347,6 @@ function SystemStatus({ health, model }: { health: Health; model: string }) {
           </div>
         ))}
       </dl>
-    </Card>
-  );
-}
-
-function AskClaude({ model }: { model: string }) {
-  const [prompt, setPrompt] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [history, setHistory] = useState<Exchange[]>([]);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const text = prompt.trim();
-    if (!text || busy) return;
-    setBusy(true);
-    setPrompt("");
-    const started = performance.now();
-    let entry: Exchange = { prompt: text };
-    try {
-      const res = await fetch("/api/ask", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: text, model: model || undefined }),
-      });
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      const data = await res.json();
-      entry = { ...entry, reply: data.reply, model: data.model };
-    } catch (err) {
-      entry = { ...entry, error: err instanceof Error ? err.message : String(err) };
-    }
-    entry.ms = Math.round(performance.now() - started);
-    setHistory((h) => [entry, ...h]);
-    setBusy(false);
-  }
-
-  return (
-    <Card title="Ask Claude" className="flex flex-col">
-      <p className="mb-4 text-sm text-slate-600">
-        A round-trip test: your prompt goes to the Python backend, which calls Claude and returns the reply.
-      </p>
-      <form onSubmit={submit} className="flex gap-2">
-        <input
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="e.g. What does Medicare Part B cover for wheelchairs?"
-          className="flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm shadow-sm outline-none transition placeholder:text-slate-400 focus:border-teal-500 focus:ring-4 focus:ring-teal-500/15"
-        />
-        <button
-          type="submit"
-          disabled={busy || !prompt.trim()}
-          className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {busy && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
-          {busy ? "Thinking" : "Send"}
-        </button>
-      </form>
-
-      <div className="mt-6 space-y-4">
-        {history.length === 0 && !busy && (
-          <div className="rounded-lg border border-dashed border-slate-200 py-10 text-center text-sm text-slate-400">
-            Responses will show up here.
-          </div>
-        )}
-        {busy && (
-          <div className="animate-pulse space-y-2 rounded-lg bg-slate-50 p-4">
-            <div className="h-3 w-3/4 rounded bg-slate-200" />
-            <div className="h-3 w-1/2 rounded bg-slate-200" />
-          </div>
-        )}
-        {history.map((x, i) => (
-          <article key={history.length - i} className="overflow-hidden rounded-lg border border-slate-200">
-            <div className="bg-slate-50 px-4 py-2.5 text-sm font-medium text-slate-700">{x.prompt}</div>
-            <div className="px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap text-slate-800">
-              {x.error ? <span className="text-rose-600">Request failed: {x.error}</span> : x.reply}
-            </div>
-            <div className="flex gap-3 border-t border-slate-100 px-4 py-2 font-mono text-[11px] text-slate-400">
-              {x.model && <span>{x.model}</span>}
-              <span>{x.ms} ms</span>
-            </div>
-          </article>
-        ))}
-      </div>
     </Card>
   );
 }
