@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 import llm
 import phone
 import world
-from case import Case, Supplier, Task
+from case import Case, Supplier, Task, TaskKind
 from readers import (
     READ_ORDER_CALL,
     READ_PATIENT_CALL,
@@ -31,6 +31,8 @@ from readers import (
 ORDER_FOLLOW_UP_AFTER = timedelta(days=2)
 # If the call got nowhere (no request taken), try again sooner.
 ORDER_RETRY_AFTER = timedelta(days=1)
+# After this many calls to the office without a usable signed order, a person takes over.
+ORDER_MAX_CALLS = 5
 
 # Our care team's phone line, for people to call us back. (A made-up number.)
 OUR_CALLBACK_NUMBER = "(312) 555-0100"
@@ -111,29 +113,35 @@ def request_order(case: Case) -> None:
     code = normalize_code(outcome.order_code)
     if code and code != case.equipment.hcpcs_code:
         case.order_status, case.order_code = "needs_correction", code
-        case.log(
-            "system",
-            f"The order says {code}, but Eleanor needs {case.equipment.hcpcs_code}. Medicare would deny "
-            f"that claim. Checking back in {ORDER_RETRY_AFTER.days} day that it's been corrected.",
+        follow_up_on_order(
+            case,
+            f"The order says {code}, but Eleanor needs {case.equipment.hcpcs_code}, so Medicare would deny the claim.",
+            "request_order",
+            ORDER_RETRY_AFTER,
         )
-        case.schedule("request_order", after=ORDER_RETRY_AFTER)
     elif outcome.order == "signed" and code is None:
-        case.log("system", "The office says it's signed but didn't read us the billing code. Calling back to check it.")
-        case.schedule("request_order", after=ORDER_RETRY_AFTER)
+        follow_up_on_order(case, "The office says it's signed but didn't read us the billing code.", "request_order", ORDER_RETRY_AFTER)
     elif outcome.order == "signed":
         case.order_status, case.order_code = "signed", code
         case.log("system", f"Written order is signed, and its billing code ({code}) matches what Eleanor needs.")
         call_patient_when_ready(case)
     elif outcome.order == "waiting_for_signature":
         case.order_status = "requested"
-        case.log("system", f"Order is with the PCP for signature. Checking back in {ORDER_FOLLOW_UP_AFTER.days} days.")
-        case.schedule("check_order", after=ORDER_FOLLOW_UP_AFTER)
+        follow_up_on_order(case, "The order is with the PCP for signature.", "check_order", ORDER_FOLLOW_UP_AFTER)
     elif outcome.order == "nothing_on_file":
-        case.log("system", f"No request on file and none taken. Calling again in {ORDER_RETRY_AFTER.days} day.")
-        case.schedule("request_order", after=ORDER_RETRY_AFTER)
+        follow_up_on_order(case, "No request on file, and none taken.", "request_order", ORDER_RETRY_AFTER)
     else:  # refused or unclear: not something to retry blindly
-        # TODO(escalation step): put this in the advocate's inbox instead of just logging it.
-        case.log("system", f"Order call came back '{outcome.order}'. This needs a care advocate.")
+        case.escalate(f"The call to {case.pcp.practice} about the order came back '{outcome.order}'.", resume="request_order")
+
+
+def follow_up_on_order(case: Case, why: str, task: TaskKind, after: timedelta) -> None:
+    """Schedule the next step on the order, unless we've already called too many times."""
+    calls = case.calls_to("pcp")
+    if calls >= ORDER_MAX_CALLS:
+        case.escalate(f"Still no usable signed order after {calls} calls to {case.pcp.practice}. {why}", resume="request_order")
+    else:
+        case.log("system", f"{why} Following up in {after.days} day{'s' if after.days != 1 else ''}.")
+        case.schedule(task, after=after)
 
 
 def normalize_code(code: str | None) -> str | None:
@@ -157,8 +165,10 @@ def call_next_supplier(case: Case) -> None:
     supplier = next((s for s in case.suppliers if s.status == "not_called"), None)
     if supplier is None:
         able = sum(1 for s in case.suppliers if s.status == "can_serve")
-        # TODO(escalation step): if that's not enough, this needs a care advocate.
-        case.log("system", f"Every supplier in the directory has been called. {able} can serve Eleanor.")
+        if able == 0:
+            case.escalate("Every supplier in the directory has been called, and none can serve Eleanor.")
+        else:
+            case.log("system", f"Every supplier in the directory has been called. {able} can serve Eleanor.")
         return
 
     call_supplier(case, supplier)
@@ -210,7 +220,7 @@ def call_supplier(case: Case, supplier: Supplier) -> None:
     if noes:
         supplier.status, supplier.note = "cannot_serve", "; ".join(noes)
     elif unclear:
-        # TODO(escalation step): ask a care advocate, or call back and ask again.
+        # Not worth a person's time while other suppliers are left: move on to the next.
         supplier.status, supplier.note = "unclear", f"Unclear: {', '.join(unclear)}"
     else:
         delivery = f" (delivery: {outcome.earliest_delivery})" if outcome.earliest_delivery else ""
@@ -259,8 +269,7 @@ def call_patient(case: Case) -> None:
             case.log("system", f"Trying Eleanor again in {PATIENT_RETRY_AFTER.seconds // 3600} hours.")
             case.schedule("call_patient", after=PATIENT_RETRY_AFTER)
         else:
-            # TODO(escalation step): a care advocate should check on her.
-            case.log("system", f"Eleanor hasn't answered {attempt} calls. This needs a care advocate.")
+            case.escalate(f"Eleanor hasn't answered {attempt} calls. Someone should check on her.", resume="call_patient")
         return
 
     case.record_call("patient", transcript, f"Called Eleanor with the plan (call #{attempt}).")
@@ -272,19 +281,17 @@ def call_patient(case: Case) -> None:
 
     if outcome.agrees_to_plan == "no":
         case.patient_status = "declined"
-        # TODO(escalation step): a care advocate should talk with her.
-        case.log("system", "Eleanor doesn't want to go ahead. This needs a care advocate.")
+        case.escalate(f"Eleanor doesn't want to go ahead. Her concerns: {outcome.concerns or 'not stated'}.")
     elif outcome.agrees_to_plan == "yes" and outcome.understands_cost == "yes":
         case.patient_status = "agreed"
         when = f" Delivery preference: {outcome.delivery_preference}." if outcome.delivery_preference else ""
         case.log("system", f"Eleanor agreed to the plan and understands what she'll owe.{when}")
     else:
         case.patient_status = "unclear"
-        # TODO(escalation step): a care advocate should call her back.
-        case.log(
-            "system",
-            f"Eleanor isn't clearly on board (agrees: {outcome.agrees_to_plan}, "
-            f"understands cost: {outcome.understands_cost}). This needs a care advocate.",
+        case.escalate(
+            f"Eleanor isn't clearly on board (agrees: {outcome.agrees_to_plan}, understands cost: "
+            f"{outcome.understands_cost}). Her concerns: {outcome.concerns or 'not stated'}.",
+            resume="call_patient",
         )
 
 

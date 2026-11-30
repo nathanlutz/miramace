@@ -131,6 +131,17 @@ class Task(BaseModel):
     kind: TaskKind
 
 
+class Escalation(BaseModel):
+    """Something the system shouldn't handle alone, waiting for a care advocate."""
+
+    at: datetime
+    reason: str
+    # What the system retries once an advocate has dealt with it (None: nothing to retry).
+    resume: TaskKind | None = None
+    resolved_at: datetime | None = None
+    resolution: str | None = None  # the advocate's note
+
+
 class Case(BaseModel):
     id: str
     patient: Patient
@@ -144,6 +155,7 @@ class Case(BaseModel):
     suppliers: list[Supplier] = []  # everyone in the directory, in directory order
     patient_status: PatientStatus = "not_contacted"
     delivery_preference: str | None = None  # when she'd like it delivered, in her words
+    escalations: list[Escalation] = []  # the care advocate's inbox for this case
 
     # Simulated time. Each case keeps its own clock, so a demo can skip ahead
     # days in seconds. In production this would simply be the real time.
@@ -160,6 +172,21 @@ class Case(BaseModel):
         """
         self.calls.append(Call(at=self.now, party=party, transcript=transcript))
         self.timeline.append(Event(at=self.now, actor="ai", text=text, call=len(self.calls) - 1))
+
+    def escalate(self, reason: str, resume: TaskKind | None = None) -> None:
+        """Hand something to a care advocate. The rest of the case keeps moving."""
+        self.escalations.append(Escalation(at=self.now, reason=reason, resume=resume))
+        self.log("system", f"Needs a care advocate: {reason}")
+
+    def resolve_escalation(self, index: int, note: str) -> None:
+        """A care advocate has dealt with it. If there's something to retry, retry it now."""
+        escalation = self.escalations[index]
+        if escalation.resolved_at is not None:
+            raise ValueError("Already resolved")
+        escalation.resolved_at, escalation.resolution = self.now, note
+        self.log("advocate", f"Resolved \"{escalation.reason}\" Note: {note}")
+        if escalation.resume:
+            self.schedule(escalation.resume)
 
     def calls_to(self, party: str) -> int:
         return sum(1 for call in self.calls if call.party == party)

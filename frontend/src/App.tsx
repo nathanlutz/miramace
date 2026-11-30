@@ -22,6 +22,7 @@ type Case = {
   order_code: string | null;
   patient_status: PatientStatus;
   delivery_preference: string | null;
+  escalations: Escalation[];
   timeline: TimelineEvent[];
   tasks: Task[];
   calls: Call[];
@@ -30,6 +31,14 @@ type Case = {
 };
 
 type Actor = "system" | "ai" | "advocate";
+
+type Escalation = {
+  at: string;
+  reason: string;
+  resume: TaskKind | null;
+  resolved_at: string | null;
+  resolution: string | null;
+};
 
 type TimelineEvent = { at: string; actor: Actor; text: string; call: number | null };
 
@@ -116,6 +125,8 @@ export default function App() {
   }
 
   const resetCase = () => runCaseAction("Resetting the case", "reset");
+  const resolveEscalation = (index: number, note: string) =>
+    runCaseAction("Resolving the escalation", `escalations/${index}/resolve`, { note });
   const advanceClock = (hours: number) =>
     runCaseAction(`Advancing ${hours >= 24 ? `${hours / 24} day${hours === 24 ? "" : "s"}` : `${hours} hour`}`, "advance", {
       hours,
@@ -168,6 +179,7 @@ export default function App() {
         </aside>
         <div className="min-w-0 space-y-6">
           <WorkingBanner working={working} error={actionError} onDismiss={() => setActionError(null)} />
+          <Inbox caseData={caseData} onResolve={resolveEscalation} working={working} />
           <Timeline caseData={caseData} onAddNote={addNote} />
         </div>
       </main>
@@ -766,5 +778,120 @@ function SuppliersCard({ caseData }: { caseData: Case | null }) {
         </>
       )}
     </Card>
+  );
+}
+
+function Inbox({
+  caseData,
+  onResolve,
+  working,
+}: {
+  caseData: Case | null;
+  onResolve: (index: number, note: string) => Promise<void>;
+  working: string | null;
+}) {
+  if (!caseData) return null;
+  const items = caseData.escalations.map((e, index) => ({ ...e, index }));
+  const open = items.filter((e) => !e.resolved_at);
+  const resolved = items.filter((e) => e.resolved_at);
+  const start = caseData.timeline[0]?.at ?? caseData.now;
+
+  if (items.length === 0) {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-800">
+        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+        <span>
+          <span className="font-medium">Nothing needs a human.</span> The system is handling this case on its own.
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <section className={`rounded-xl border shadow-sm ${open.length ? "border-amber-300 bg-amber-50/40" : "border-slate-200 bg-white"}`}>
+      <h2 className="flex items-center gap-2 border-b border-amber-200/60 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-amber-800">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+        </svg>
+        Needs a care advocate · {open.length} open
+      </h2>
+      <div className="space-y-3 p-4">
+        {open.length === 0 && <p className="px-1 text-sm text-slate-500">All escalations are resolved.</p>}
+        {open.map((e) => (
+          <OpenEscalation key={e.index} e={e} start={start} onResolve={onResolve} working={working} />
+        ))}
+        {resolved.length > 0 && (
+          <details className="group rounded-lg px-1">
+            <summary className="cursor-pointer list-none text-xs font-medium text-slate-500 hover:text-slate-700">
+              <span className="group-open:hidden">▸</span>
+              <span className="hidden group-open:inline">▾</span> {resolved.length} resolved
+            </summary>
+            <ul className="mt-2 space-y-2">
+              {resolved.map((e) => (
+                <li key={e.index} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                  <p className="text-slate-500 line-through decoration-slate-300">{e.reason}</p>
+                  <p className="mt-1 text-slate-700">
+                    <span className="font-medium text-teal-700">Advocate:</span> {e.resolution}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const RESUME_LABEL: Partial<Record<TaskKind, string>> = {
+  request_order: "the system will call the PCP's office again",
+  call_patient: "the system will call Eleanor again",
+};
+
+function OpenEscalation({
+  e,
+  start,
+  onResolve,
+  working,
+}: {
+  e: Escalation & { index: number };
+  start: string;
+  onResolve: (index: number, note: string) => Promise<void>;
+  working: string | null;
+}) {
+  const [note, setNote] = useState("");
+  return (
+    <div className="rounded-lg border border-amber-200 bg-white p-4 shadow-sm">
+      <p className="text-xs text-amber-700">
+        Day {dayNumber(e.at, start)} · {formatSimTime(e.at)}
+      </p>
+      <p className="mt-1 text-sm font-medium leading-relaxed text-slate-900">{e.reason}</p>
+      <form
+        className="mt-3 flex flex-col gap-2 sm:flex-row"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          if (note.trim()) onResolve(e.index, note.trim()).then(() => setNote(""));
+        }}
+      >
+        <input
+          value={note}
+          onChange={(ev) => setNote(ev.target.value)}
+          placeholder="What did you do? e.g. Called her, she's on board"
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/15"
+        />
+        <button
+          type="submit"
+          disabled={!note.trim() || !!working}
+          className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Resolve
+        </button>
+      </form>
+      <p className="mt-2 text-xs text-slate-400">
+        {e.resume ? `Once resolved, ${RESUME_LABEL[e.resume] ?? `the system will retry: ${e.resume}`}.` : "Nothing is retried automatically after this one."}
+      </p>
+    </div>
   );
 }
