@@ -18,7 +18,11 @@ from decimal import Decimal
 from case import Turn
 
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-WHEN_WORDS = ("today", "tomorrow", "tonight", "morning", "afternoon", "evening", "week", "weeks", "month")
+WHEN_WORDS = (
+    "today", "tomorrow", "tonight", "morning", "afternoon", "evening",
+    "day", "days", "business", "week", "weeks", "month",
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+)
 
 
 def heard_code(code: str | None, transcript: list[Turn]) -> str | None:
@@ -42,7 +46,8 @@ def heard_date(date: str | None, transcript: list[Turn]) -> str | None:
     """A date Claude read, if the words that pin it down came up on the call.
 
     "Tuesday, December 8" passes if "Tuesday" and "8" (or "8th") were said;
-    "as soon as tomorrow" passes if "tomorrow" was. Either side may have said
+    "as soon as tomorrow" passes if "tomorrow" was; "within three business days"
+    if "three", "business" and "days" were. Either side may have said
     them: a supplier often just agrees to a date we proposed.
     """
     if not date:

@@ -413,7 +413,7 @@ def test_a_code_nobody_said_is_not_trusted(case, world):
     engine.request_order(case)
     assert case.order_status != "signed"
     assert [t.kind for t in case.tasks] == ["request_order"]  # call back to get the code read to us
-    assert any("wasn't said on the call" in e.text for e in case.timeline)
+    assert any("couldn't find that on the call" in e.text for e in case.timeline)
 
 
 def test_a_misheard_fax_number_is_not_used(case, world):

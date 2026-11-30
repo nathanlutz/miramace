@@ -30,6 +30,8 @@ def test_a_date_counts_if_its_weekday_and_day_came_up():
     assert heard_date("Friday morning", call("Friday works.", us="Morning is best for her.")) == "Friday morning"
     assert heard_date("next week", call("Sometime soon.")) is None
     assert heard_date("soon", call("Soon.")) is None  # nothing in it to check
+    assert heard_date("within about three business days", call("Usually three business days.")) is not None
+    assert heard_date("within about three business days", call("Usually five business days.")) is None
 
 
 def test_mira_may_only_quote_money_we_gave_her():

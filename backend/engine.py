@@ -810,7 +810,7 @@ def talk(case: Case, party: str, note: str, persona: Persona, goal: str, facts: 
 def checked(case: Case, what: str, read: str | None, kept: str | None) -> str | None:
     """Keep what Claude read only if the check kept it; say so on the timeline if not."""
     if read and not kept:
-        case.log("system", f'Claude read the {what} as "{read}", but that wasn\'t said on the call. Treating it as not given.')
+        case.log("system", f'Claude read the {what} as "{read}", but we couldn\'t find that on the call. Treating it as not given.')
     return kept
 
 

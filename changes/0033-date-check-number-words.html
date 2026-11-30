@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0033 · Date check understands &quot;three business days&quot;</title>
+<meta name="change-number" content="33">
+<meta name="change-title" content="Date check understands &quot;three business days&quot;">
+<meta name="change-date" content="2026-11-29">
+<meta name="change-stats" content="4 files · +11 −4">
+<meta name="change-summary" content="A second full live run (complete, 12 steps, 20 calls, no escalations, same as the first) showed a false alarm in the date check: ChicagoLand&#x27;s &quot;within about three business days&quot; was logged as &quot;wasn&#x27;t said&quot;, twice. It …">
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --subtle: #f6f8fa;
+  --accent: #0969da;
+  --add-bg: #dafbe1; --add-num: #ccffd8; --add-x: #abf2bc; --add-fg: #1a7f37;
+  --del-bg: #ffebe9; --del-num: #ffd7d5; --del-x: #ff818266; --del-fg: #d1242f;
+  --hunk-bg: #ddf4ff; --hunk-fg: #59636e; --code: #eff1f3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+    --accent: #4493f8;
+    --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+    --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+    --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+  --accent: #4493f8;
+  --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+  --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+  --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .code, .path { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 16px 64px; }
+.crumbs { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+.crumbs span { margin: 0 4px; }
+
+.page-head { border: 1px solid var(--border); border-radius: 6px; padding: 20px 24px; margin-bottom: 16px; }
+.eyebrow { font-size: 12px; color: var(--muted); }
+h1 { font-size: 24px; font-weight: 600; margin: 4px 0 12px; letter-spacing: -0.01em; }
+.summary { max-width: 860px; }
+.summary h2 { font-size: 15px; font-weight: 600; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.summary p { margin: 0 0 10px; }
+.summary ul { margin: 0 0 10px; padding-left: 22px; }
+.summary li { margin: 3px 0; }
+.summary code { font-size: 85%; background: var(--code); padding: 0.15em 0.4em; border-radius: 6px; }
+
+.toc { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; overflow: hidden; }
+.toc-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--subtle); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.toc ul { list-style: none; margin: 0; padding: 6px 0; }
+.toc li { display: flex; align-items: center; gap: 12px; padding: 4px 16px; }
+.toc li a { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; color: var(--fg); }
+.toc li a .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.spacer { flex: 1; }
+.btn { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; }
+.btn:hover { background: var(--subtle); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #bf8700; }
+.dot.added { background: var(--add-fg); } .dot.deleted { background: var(--del-fg); } .dot.renamed { background: var(--accent); }
+
+.stat { font-size: 12px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.stat .a { color: var(--add-fg); } .stat .d { color: var(--del-fg); }
+.blocks { display: inline-flex; gap: 1px; margin-left: 2px; }
+.blocks i { width: 8px; height: 8px; border-radius: 1px; background: var(--border); }
+.blocks i.g { background: var(--add-fg); } .blocks i.r { background: var(--del-fg); }
+
+.file { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; }
+.file-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; background: var(--subtle); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; cursor: pointer; }
+.file.closed .file-head { border-bottom: none; border-radius: 6px; }
+.file.closed .file-body { display: none; }
+.file .path { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.chev { background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 4px; }
+.chev svg { fill: currentColor; transition: transform .12s; }
+.file.closed .chev svg { transform: rotate(-90deg); }
+.badge { font-size: 11px; font-weight: 500; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.badge.added { color: var(--add-fg); border-color: currentColor; }
+.badge.deleted { color: var(--del-fg); border-color: currentColor; }
+.viewed { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--bg); cursor: pointer; white-space: nowrap; }
+
+.scroll { overflow-x: auto; }
+table.diff { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 20px; }
+.diff td { padding: 0; vertical-align: top; }
+.diff .num { width: 1%; min-width: 50px; padding: 0 10px; text-align: right; color: var(--muted); user-select: none; }
+.diff .num::before { content: attr(data-n); }
+.diff .code { padding: 0 16px 0 0; white-space: pre; }
+.diff .sign { display: inline-block; width: 22px; text-align: center; user-select: none; color: var(--muted); }
+.diff tr.add .code { background: var(--add-bg); } .diff tr.add .num { background: var(--add-num); }
+.diff tr.del .code { background: var(--del-bg); } .diff tr.del .num { background: var(--del-num); }
+.diff tr.add .sign { color: var(--add-fg); } .diff tr.del .sign { color: var(--del-fg); }
+.diff tr.add .x { background: var(--add-x); border-radius: 2px; }
+.diff tr.del .x { background: var(--del-x); border-radius: 2px; }
+.diff tr.hunk td { background: var(--hunk-bg); color: var(--hunk-fg); }
+.diff tr.hunk .code { padding: 4px 16px 4px 10px; }
+.diff tr.note .code { color: var(--muted); font-style: italic; padding-left: 10px; }
+.notice { padding: 14px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+.link { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+.link:hover { text-decoration: underline; }
+
+ul.index { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+ul.index li { padding: 14px 16px; border-top: 1px solid var(--border); }
+ul.index li:first-child { border-top: 0; }
+ul.index a { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; color: var(--fg); }
+ul.index a:hover .t { color: var(--accent); }
+ul.index .num { font-family: ui-monospace, monospace; color: var(--muted); grid-row: span 2; padding-top: 1px; }
+ul.index .t { font-weight: 600; font-size: 15px; }
+ul.index .s { color: var(--muted); font-size: 13px; }
+ul.index .meta { display: block; margin-left: 48px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+ul.index .empty { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .page-head { padding: 16px; }
+  h1 { font-size: 20px; }
+  .file-head { flex-wrap: wrap; }
+  .file-head .stat { order: 3; }
+  .diff .num { min-width: 36px; padding: 0 6px; }
+  ul.index .meta { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="crumbs"><a href="index.html">All changes</a> <span>/</span> 0033</nav>
+  <header class="page-head">
+    <div class="eyebrow">Change 0033 · 2026-11-29 · on top of 6fa35b0</div>
+    <h1>Date check understands &quot;three business days&quot;</h1>
+    <div class="summary"><p>A second full live run (complete, 12 steps, 20 calls, no escalations, same as the first) showed a false alarm in the date check: ChicagoLand&#x27;s &quot;within about three business days&quot; was logged as &quot;wasn&#x27;t said&quot;, twice. It *was* said; the check only knew digits and weekdays.</p>
+<ul><li><code>heard_date</code> now also checks spelled-out numbers (one to ten) and &quot;day(s)&quot; / &quot;business&quot;, so &quot;three business days&quot; passes when &quot;three business days&quot; was said, and fails if they said &quot;five&quot;.</li><li>The timeline line now reads &quot;we couldn&#x27;t find that on the call&quot; instead of &quot;that wasn&#x27;t said&quot;, since a check that can&#x27;t match isn&#x27;t proof nobody said it.</li></ul>
+<p>Re-checked against run 2&#x27;s real transcripts: both readings now pass; a wrong figure still fails. 47 tests.</p></div>
+  </header>
+
+  <section class="toc">
+    <div class="toc-head">
+      <strong>4 files changed</strong>
+      <span class="stat"><span class="a">+11</span> <span class="d">−4</span></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-all="open">Expand all</button>
+      <button type="button" class="btn" data-all="close">Collapse all</button>
+    </div>
+    <ul><li><a href="#file-0"><span class="dot modified"></span><span class="path">backend/checks.py</span></a><span class="stat"><span class="a">+7</span> <span class="d">−2</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span></li><li><a href="#file-1"><span class="dot modified"></span><span class="path">backend/engine.py</span></a><span class="stat"><span class="a">+1</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span></li><li><a href="#file-2"><span class="dot modified"></span><span class="path">backend/tests/test_checks.py</span></a><span class="stat"><span class="a">+2</span> <span class="d">−0</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span></li><li><a href="#file-3"><span class="dot modified"></span><span class="path">backend/tests/test_engine.py</span></a><span class="stat"><span class="a">+1</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span></li></ul>
+  </section>
+
+  
+<section class="file" id="file-0" data-path="backend/checks.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+7</span> <span class="d">−2</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span>
+    <span class="path">backend/checks.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -17,9 +17,13 @@ from decimal import Decimal</td></tr><tr class="ctx"><td class="num" data-n="17"></td><td class="num" data-n="17"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="18"></td><td class="num" data-n="18"></td><td class="code"><span class="sign"> </span>from case import Turn</td></tr><tr class="ctx"><td class="num" data-n="19"></td><td class="num" data-n="19"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="20"></td><td class="num" data-n="20"></td><td class="code"><span class="sign"> </span>WEEKDAYS = (&quot;monday&quot;, &quot;tuesday&quot;, &quot;wednesday&quot;, &quot;thursday&quot;, &quot;friday&quot;, &quot;saturday&quot;, &quot;sunday&quot;)</td></tr><tr class="del"><td class="num" data-n="21"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>WHEN_WORDS = (&quot;today&quot;, &quot;tomorrow&quot;, &quot;tonight&quot;, &quot;morning&quot;, &quot;afternoon&quot;, &quot;evening&quot;, &quot;week&quot;, &quot;weeks&quot;, &quot;month&quot;)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="21"></td><td class="code"><span class="sign">+</span>WHEN_WORDS = (</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="22"></td><td class="code"><span class="sign">+</span>    &quot;today&quot;, &quot;tomorrow&quot;, &quot;tonight&quot;, &quot;morning&quot;, &quot;afternoon&quot;, &quot;evening&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="23"></td><td class="code"><span class="sign">+</span>    &quot;day&quot;, &quot;days&quot;, &quot;business&quot;, &quot;week&quot;, &quot;weeks&quot;, &quot;month&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="24"></td><td class="code"><span class="sign">+</span>    &quot;one&quot;, &quot;two&quot;, &quot;three&quot;, &quot;four&quot;, &quot;five&quot;, &quot;six&quot;, &quot;seven&quot;, &quot;eight&quot;, &quot;nine&quot;, &quot;ten&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="25"></td><td class="code"><span class="sign">+</span>)</td></tr><tr class="ctx"><td class="num" data-n="22"></td><td class="num" data-n="26"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="23"></td><td class="num" data-n="27"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="24"></td><td class="num" data-n="28"></td><td class="code"><span class="sign"> </span>def heard_code(code: str | None, transcript: list[Turn]) -&gt; str | None:</td></tr><tr class="ctx"><td class="num" data-n="25"></td><td class="num" data-n="29"></td><td class="code"><span class="sign"> </span>    &quot;&quot;&quot;The billing code Claude read, if the other side actually said it.&quot;&quot;&quot;</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -41,9 +45,10 @@ def heard_fax(fax: str | None, transcript: list[Turn]) -&gt; str | None:</td></tr><tr class="ctx"><td class="num" data-n="41"></td><td class="num" data-n="45"></td><td class="code"><span class="sign"> </span>def heard_date(date: str | None, transcript: list[Turn]) -&gt; str | None:</td></tr><tr class="ctx"><td class="num" data-n="42"></td><td class="num" data-n="46"></td><td class="code"><span class="sign"> </span>    &quot;&quot;&quot;A date Claude read, if the words that pin it down came up on the call.</td></tr><tr class="ctx"><td class="num" data-n="43"></td><td class="num" data-n="47"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="44"></td><td class="num" data-n="48"></td><td class="code"><span class="sign"> </span>    &quot;Tuesday, December 8&quot; passes if &quot;Tuesday&quot; and &quot;8&quot; (or &quot;8th&quot;) were said;</td></tr><tr class="del"><td class="num" data-n="45"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>    &quot;as soon as tomorrow&quot; passes if &quot;tomorrow&quot; was<span class="x">.</span> <span class="x">Either</span> <span class="x">side</span> <span class="x">may</span> <span class="x">have said</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="49"></td><td class="code"><span class="sign">+</span>    &quot;as soon as tomorrow&quot; passes if &quot;tomorrow&quot; was<span class="x">;</span> <span class="x">&quot;within</span> <span class="x">three</span> <span class="x">business</span> <span class="x">days&quot;</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="50"></td><td class="code"><span class="sign">+</span>    if &quot;three&quot;, &quot;business&quot; and &quot;days&quot; were. Either side may have said</td></tr><tr class="ctx"><td class="num" data-n="46"></td><td class="num" data-n="51"></td><td class="code"><span class="sign"> </span>    them: a supplier often just agrees to a date we proposed.</td></tr><tr class="ctx"><td class="num" data-n="47"></td><td class="num" data-n="52"></td><td class="code"><span class="sign"> </span>    &quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="48"></td><td class="num" data-n="53"></td><td class="code"><span class="sign"> </span>    if not date:</td></tr><tr class="ctx"><td class="num" data-n="49"></td><td class="num" data-n="54"></td><td class="code"><span class="sign"> </span>        return None</td></tr></table></div></div>
+</section>
+<section class="file" id="file-1" data-path="backend/engine.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+1</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span>
+    <span class="path">backend/engine.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -809,9 +809,9 @@ def talk(case: Case, party: str, note: str, persona: Persona, goal: str, facts:</td></tr><tr class="ctx"><td class="num" data-n="809"></td><td class="num" data-n="809"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="810"></td><td class="num" data-n="810"></td><td class="code"><span class="sign"> </span>def checked(case: Case, what: str, read: str | None, kept: str | None) -&gt; str | None:</td></tr><tr class="ctx"><td class="num" data-n="811"></td><td class="num" data-n="811"></td><td class="code"><span class="sign"> </span>    &quot;&quot;&quot;Keep what Claude read only if the check kept it; say so on the timeline if not.&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="812"></td><td class="num" data-n="812"></td><td class="code"><span class="sign"> </span>    if read and not kept:</td></tr><tr class="del"><td class="num" data-n="813"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>        case.log(&quot;system&quot;, f&#x27;Claude read the {what} as &quot;{read}&quot;, but <span class="x">that</span> <span class="x">wasn</span>\&#x27;t <span class="x">said</span> on the call. Treating it as not given.&#x27;)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="813"></td><td class="code"><span class="sign">+</span>        case.log(&quot;system&quot;, f&#x27;Claude read the {what} as &quot;{read}&quot;, but <span class="x">we</span> <span class="x">couldn</span>\&#x27;t <span class="x">find that</span> on the call. Treating it as not given.&#x27;)</td></tr><tr class="ctx"><td class="num" data-n="814"></td><td class="num" data-n="814"></td><td class="code"><span class="sign"> </span>    return kept</td></tr><tr class="ctx"><td class="num" data-n="815"></td><td class="num" data-n="815"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="816"></td><td class="num" data-n="816"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="817"></td><td class="num" data-n="817"></td><td class="code"><span class="sign"> </span>def today(case: Case) -&gt; str:</td></tr></table></div></div>
+</section>
+<section class="file" id="file-2" data-path="backend/tests/test_checks.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+2</span> <span class="d">−0</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span>
+    <span class="path">backend/tests/test_checks.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -29,8 +29,10 @@ def test_a_date_counts_if_its_weekday_and_day_came_up():</td></tr><tr class="ctx"><td class="num" data-n="29"></td><td class="num" data-n="29"></td><td class="code"><span class="sign"> </span>    assert heard_date(&quot;as soon as tomorrow, once we have the order&quot;, call(&quot;We could do tomorrow.&quot;)) is not None</td></tr><tr class="ctx"><td class="num" data-n="30"></td><td class="num" data-n="30"></td><td class="code"><span class="sign"> </span>    assert heard_date(&quot;Friday morning&quot;, call(&quot;Friday works.&quot;, us=&quot;Morning is best for her.&quot;)) == &quot;Friday morning&quot;</td></tr><tr class="ctx"><td class="num" data-n="31"></td><td class="num" data-n="31"></td><td class="code"><span class="sign"> </span>    assert heard_date(&quot;next week&quot;, call(&quot;Sometime soon.&quot;)) is None</td></tr><tr class="ctx"><td class="num" data-n="32"></td><td class="num" data-n="32"></td><td class="code"><span class="sign"> </span>    assert heard_date(&quot;soon&quot;, call(&quot;Soon.&quot;)) is None  # nothing in it to check</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="33"></td><td class="code"><span class="sign">+</span>    assert heard_date(&quot;within about three business days&quot;, call(&quot;Usually three business days.&quot;)) is not None</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="34"></td><td class="code"><span class="sign">+</span>    assert heard_date(&quot;within about three business days&quot;, call(&quot;Usually five business days.&quot;)) is None</td></tr><tr class="ctx"><td class="num" data-n="33"></td><td class="num" data-n="35"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="34"></td><td class="num" data-n="36"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="35"></td><td class="num" data-n="37"></td><td class="code"><span class="sign"> </span>def test_mira_may_only_quote_money_we_gave_her():</td></tr><tr class="ctx"><td class="num" data-n="36"></td><td class="num" data-n="38"></td><td class="code"><span class="sign"> </span>    facts = &quot;- Her estimated share: $125.60 ($57.00 deductible + 20% of $343.00; approved $400.00)&quot;</td></tr></table></div></div>
+</section>
+<section class="file" id="file-3" data-path="backend/tests/test_engine.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+1</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span>
+    <span class="path">backend/tests/test_engine.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -412,9 +412,9 @@ def test_a_code_nobody_said_is_not_trusted(case, world):</td></tr><tr class="ctx"><td class="num" data-n="412"></td><td class="num" data-n="412"></td><td class="code"><span class="sign"> </span>    world.outcomes = [order_call(&quot;signed&quot;, &quot;K0001&quot;)]</td></tr><tr class="ctx"><td class="num" data-n="413"></td><td class="num" data-n="413"></td><td class="code"><span class="sign"> </span>    engine.request_order(case)</td></tr><tr class="ctx"><td class="num" data-n="414"></td><td class="num" data-n="414"></td><td class="code"><span class="sign"> </span>    assert case.order_status != &quot;signed&quot;</td></tr><tr class="ctx"><td class="num" data-n="415"></td><td class="num" data-n="415"></td><td class="code"><span class="sign"> </span>    assert [t.kind for t in case.tasks] == [&quot;request_order&quot;]  # call back to get the code read to us</td></tr><tr class="del"><td class="num" data-n="416"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>    assert any(&quot;<span class="x">wasn</span>&#x27;t <span class="x">said</span> on the call&quot; in e.text for e in case.timeline)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="416"></td><td class="code"><span class="sign">+</span>    assert any(&quot;<span class="x">couldn</span>&#x27;t <span class="x">find that</span> on the call&quot; in e.text for e in case.timeline)</td></tr><tr class="ctx"><td class="num" data-n="417"></td><td class="num" data-n="417"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="418"></td><td class="num" data-n="418"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="419"></td><td class="num" data-n="419"></td><td class="code"><span class="sign"> </span>def test_a_misheard_fax_number_is_not_used(case, world):</td></tr><tr class="ctx"><td class="num" data-n="420"></td><td class="num" data-n="420"></td><td class="code"><span class="sign"> </span>    ready_for_handoff(case)</td></tr></table></div></div>
+</section>
+</div>
+<script>
+const key = (p) => 'viewed:' + location.pathname + ':' + p;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v ? localStorage.setItem(k, '1') : localStorage.removeItem(k); } catch {} },
+};
+function setOpen(file, open) {
+  file.classList.toggle('closed', !open);
+  file.querySelector('.chev').setAttribute('aria-expanded', String(open));
+}
+document.querySelectorAll('.file').forEach((file) => {
+  const box = file.querySelector('[data-viewed]');
+  if (store.get(key(file.dataset.path))) { box.checked = true; setOpen(file, false); }
+  file.querySelector('.file-head').addEventListener('click', (e) => {
+    if (e.target.closest('.viewed')) return;
+    setOpen(file, file.classList.contains('closed'));
+  });
+  box.addEventListener('change', () => {
+    store.set(key(file.dataset.path), box.checked);
+    setOpen(file, !box.checked);
+  });
+  const reveal = file.querySelector('[data-reveal]');
+  if (reveal) reveal.addEventListener('click', () => {
+    file.querySelector('.hidden-diff').hidden = false;
+    reveal.closest('.notice').remove();
+  });
+});
+document.querySelectorAll('[data-all]').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('.file').forEach((f) => setOpen(f, btn.dataset.all === 'open'));
+}));
+</script>
+</body>
+</html>
