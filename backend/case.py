@@ -33,8 +33,12 @@ class Patient(BaseModel):
     age: int
     insurance: str
     phone: str | None = None
-    # Not captured at intake. We need it to know which suppliers are in range.
     address: str | None = None
+    medicare_number: str | None = None  # the MBI on her Medicare card; suppliers bill with it
+
+    @property
+    def zip_code(self) -> str | None:
+        return self.address.split()[-1] if self.address else None
 
 
 class Equipment(BaseModel):
@@ -196,6 +200,12 @@ def eleanor_case() -> Case:
             name="Eleanor Martinez",
             age=72,
             insurance="Original Medicare (Part B), no supplemental plan",
+            # ASSUMED: the take-home's intake summary doesn't list these, but any
+            # real intake call would capture them. The values are made up; the
+            # Medicare number is the example MBI that CMS publishes.
+            phone="(773) 555-0164",
+            address="4721 N Lincoln Ave, Chicago, IL 60625",
+            medicare_number="1EG4-TE5-MK73",
         ),
         equipment=Equipment(
             description="Standard manual wheelchair",

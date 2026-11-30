@@ -138,13 +138,14 @@ def call_supplier(case: Case, supplier: Supplier) -> None:
             f"({case.equipment.hcpcs_code}) for the patient. Ask all four: are they taking new "
             "Medicare patients; do they accept Medicare assignment (so she only owes the 20% "
             f"coinsurance); do they have {case.equipment.hcpcs_code} in stock; do they deliver to "
-            "her in Chicago. Also ask how soon they could deliver. Don't set anything up yet: "
+            f"her ZIP code, {case.patient.zip_code}. Also ask how soon they could deliver. Don't set anything up yet: "
             "say we'll call back once the doctor's order is ready."
         ),
         facts=(
             f"- Patient: {case.patient.name}, age {case.patient.age}, {case.patient.insurance}\n"
             f"- Equipment: {case.equipment.description}, billing code {case.equipment.hcpcs_code}\n"
-            "- She lives in Chicago. We don't have her exact address yet.\n"
+            f"- She lives in Chicago, ZIP {case.patient.zip_code}. Share only the ZIP on this call:\n"
+            "  her full address and Medicare number aren't needed just to ask these questions.\n"
             f"- The doctor's signed written order is in progress (status: {case.order_status})\n"
             f"- Our callback number, for them to reach us: {OUR_CALLBACK_NUMBER}"
         ),
@@ -235,7 +236,7 @@ SUPPLIER_REQUIREMENTS = {
 
 READ_SUPPLIER_CALL = """\
 You are reading the transcript of a call we made to a medical equipment supplier
-to see whether they can provide a wheelchair for a patient in Chicago.
+to see whether they can provide a wheelchair for a patient.
 
 First, `summary`: one short, plain sentence (under 30 words) for the case
 timeline saying what the supplier told us.
@@ -245,7 +246,7 @@ supplier said:
 - taking_new_medicare_patients: will they take her on as a new Medicare patient?
 - accepts_assignment: do they accept Medicare assignment for her claim?
 - has_equipment_in_stock: do they have the wheelchair in stock now?
-- delivers_to_patient: will they deliver to her in Chicago?
+- delivers_to_patient: will they deliver to where she lives (her ZIP code)?
 
 Use "unclear" if it wasn't asked, wasn't answered, or the answer was vague. If they
 refused one thing early and the rest never came up, those are "unclear", not "no".

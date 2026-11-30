@@ -8,7 +8,14 @@ type OrderStatus = "verbal_only" | "requested" | "signed";
 
 type Case = {
   id: string;
-  patient: { name: string; age: number; insurance: string; phone: string | null; address: string | null };
+  patient: {
+    name: string;
+    age: number;
+    insurance: string;
+    phone: string | null;
+    address: string | null;
+    medicare_number: string | null;
+  };
   equipment: { description: string; hcpcs_code: string };
   pcp: { name: string; practice: string; phone: string };
   order_status: OrderStatus;
@@ -320,6 +327,12 @@ function CaseCard({
         <Field label="Written order">
           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${status.style}`}>
             {status.label}
+          </span>
+        </Field>
+        <Field label="Contact">
+          {c.patient.phone ?? <span className="text-xs text-slate-400">No phone on file</span>}
+          <span className="block text-xs text-slate-500">
+            Medicare # <span className="font-mono">{c.patient.medicare_number ?? "—"}</span>
           </span>
         </Field>
         <Field label="Patient address">
