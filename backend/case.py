@@ -6,6 +6,8 @@ the engine) all read and update a Case. It's saved as a JSON file so the
 state survives restarts and is easy to inspect by hand.
 """
 
+import csv
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -14,6 +16,8 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel
 
 CASES_DIR = Path(__file__).parent / "data" / "cases"
+# The Medicare supplier directory from the take-home: name, phone, address. Nothing else.
+SUPPLIER_DIRECTORY = Path(__file__).parent / "supplier_directory.csv"
 
 # Everyone involved (Eleanor, her PCP, the suppliers) is in Chicago.
 CHICAGO = ZoneInfo("America/Chicago")
@@ -46,6 +50,26 @@ class Physician(BaseModel):
 
 # Where the doctor's written order stands. Medicare won't pay without a signed one.
 OrderStatus = Literal["verbal_only", "requested", "signed"]
+
+# What we know about whether a supplier can serve this patient.
+SupplierStatus = Literal[
+    "not_called",  # haven't tried yet
+    "no_answer",  # tried, nobody picked up
+    "cannot_serve",  # a clear no on something we need (see `note`)
+    "can_serve",  # yes to everything we need
+    "unclear",  # we talked, but couldn't tell
+]
+
+
+class Supplier(BaseModel):
+    """A supplier from the directory, and where they stand on this case."""
+
+    id: str  # short name used to refer to them, e.g. "lakeshore-home-medical-equipment"
+    name: str
+    phone: str
+    address: str
+    status: SupplierStatus = "not_called"
+    note: str | None = None  # one line: why they can or can't serve her
 
 # Who on our side did something on the case:
 #   system   -> plain code (deciding what's next, checking Medicare's rules)
@@ -101,6 +125,7 @@ class Case(BaseModel):
     timeline: list[Event] = []
     tasks: list[Task] = []  # work still to do, in no particular order
     calls: list[Call] = []  # every phone call made on this case
+    suppliers: list[Supplier] = []  # everyone in the directory, in directory order
 
     # Simulated time. Each case keeps its own clock, so a demo can skip ahead
     # days in seconds. In production this would simply be the real time.
@@ -151,6 +176,19 @@ def load_case(case_id: str) -> Case | None:
 # ---------------------------------------------------------------------------
 
 
+def load_supplier_directory() -> list[Supplier]:
+    with SUPPLIER_DIRECTORY.open() as file:
+        return [
+            Supplier(
+                id=re.sub(r"[^a-z0-9]+", "-", row["supplier_name"].lower()).strip("-"),
+                name=row["supplier_name"],
+                phone=row["phone"],
+                address=row["address"],
+            )
+            for row in csv.DictReader(file)
+        ]
+
+
 def eleanor_case() -> Case:
     case = Case(
         id="eleanor",
@@ -169,6 +207,7 @@ def eleanor_case() -> Case:
             phone="(312) 555-0198",
         ),
         order_status="verbal_only",
+        suppliers=load_supplier_directory(),
         # The case starts on a Monday morning, when offices are open.
         now=datetime(2026, 11, 30, 9, 0, tzinfo=CHICAGO),
     )

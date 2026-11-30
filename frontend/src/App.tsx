@@ -15,6 +15,7 @@ type Case = {
   timeline: TimelineEvent[];
   tasks: Task[];
   calls: Call[];
+  suppliers: Supplier[];
   now: string;
 };
 
@@ -25,6 +26,10 @@ type TimelineEvent = { at: string; actor: Actor; text: string; call: number | nu
 type Turn = { speaker: "us" | "them"; text: string };
 
 type Call = { at: string; party: string; transcript: Turn[] };
+
+type SupplierStatus = "not_called" | "no_answer" | "cannot_serve" | "can_serve" | "unclear";
+
+type Supplier = { id: string; name: string; phone: string; address: string; status: SupplierStatus; note: string | null };
 
 type TaskKind = "request_order" | "check_order";
 
@@ -137,7 +142,7 @@ export default function App() {
         <aside className="space-y-6">
           <CaseCard caseData={caseData} error={caseError} onReset={resetCase} working={working} />
           <ClockCard caseData={caseData} onAdvance={advanceClock} working={working} />
-          <SystemStatus health={health} model={model} />
+          <SuppliersCard caseData={caseData} />
         </aside>
         <div className="min-w-0 space-y-6">
           <WorkingBanner working={working} error={actionError} onDismiss={() => setActionError(null)} />
@@ -348,26 +353,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <dt className="mb-1 text-[11px] font-medium uppercase tracking-wider text-slate-400">{label}</dt>
       <dd className="text-slate-800">{children}</dd>
     </div>
-  );
-}
-
-function SystemStatus({ health, model }: { health: Health; model: string }) {
-  const rows: [string, string][] = [
-    ["API", health === "up" ? "Connected" : health === "down" ? "Unreachable" : "…"],
-    ["Model", model || "…"],
-    ["Endpoint", "localhost:8000"],
-  ];
-  return (
-    <Card title="System">
-      <dl className="space-y-3 text-sm">
-        {rows.map(([k, v]) => (
-          <div key={k} className="flex justify-between gap-4">
-            <dt className="text-slate-500">{k}</dt>
-            <dd className="font-mono text-xs text-slate-800">{v}</dd>
-          </div>
-        ))}
-      </dl>
-    </Card>
   );
 }
 
@@ -673,5 +658,68 @@ function WorkingBanner({ working, error, onDismiss }: { working: string | null; 
         <p className="text-xs text-violet-600">Phone calls are simulated with Claude in real time, so this can take a little while.</p>
       </div>
     </div>
+  );
+}
+
+const SUPPLIER_STATUS: Record<SupplierStatus, { label: string; dot: string; chip: string }> = {
+  not_called: { label: "Not called", dot: "bg-slate-300", chip: "text-slate-400" },
+  no_answer: { label: "No answer", dot: "bg-amber-400", chip: "bg-amber-50 text-amber-700" },
+  cannot_serve: { label: "Can't serve", dot: "bg-rose-400", chip: "bg-rose-50 text-rose-700" },
+  can_serve: { label: "Can serve", dot: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700" },
+  unclear: { label: "Unclear", dot: "bg-violet-400", chip: "bg-violet-50 text-violet-700" },
+};
+
+// "1820 N Clark St, Chicago, IL 60614" -> "Chicago 60614"
+function shortArea(address: string): string {
+  const parts = address.split(",").map((p) => p.trim());
+  const city = parts[1] ?? "";
+  const zip = (parts[2] ?? "").split(" ")[1] ?? "";
+  return `${city} ${zip}`.trim();
+}
+
+function SuppliersCard({ caseData }: { caseData: Case | null }) {
+  const suppliers = caseData?.suppliers ?? [];
+  const called = suppliers.filter((s) => s.status !== "not_called").length;
+  const canServe = suppliers.filter((s) => s.status === "can_serve").length;
+
+  return (
+    <Card title={suppliers.length ? `Suppliers · ${called}/${suppliers.length} called` : "Suppliers"}>
+      {!caseData ? (
+        <div className="space-y-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-8 animate-pulse rounded bg-slate-100" />
+          ))}
+        </div>
+      ) : (
+        <>
+          {canServe > 0 && (
+            <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 ring-1 ring-emerald-100">
+              {canServe} supplier{canServe === 1 ? "" : "s"} can serve Eleanor
+            </p>
+          )}
+          <ul className="-mx-2 max-h-[420px] space-y-0.5 overflow-y-auto">
+            {suppliers.map((sup) => {
+              const st = SUPPLIER_STATUS[sup.status];
+              return (
+                <li key={sup.id} className="rounded-lg px-2 py-1.5 hover:bg-slate-50" title={`${sup.phone} · ${sup.address}`}>
+                  <div className="flex items-center gap-2.5">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${st.dot}`} />
+                    <div className="min-w-0 flex-1">
+                      <p className={`truncate text-sm ${sup.status === "not_called" ? "text-slate-500" : "font-medium text-slate-800"}`}>
+                        {sup.name}
+                      </p>
+                      <p className="truncate text-[11px] text-slate-400">{sup.note ?? shortArea(sup.address)}</p>
+                    </div>
+                    {sup.status !== "not_called" && (
+                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${st.chip}`}>{st.label}</span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </Card>
   );
 }
