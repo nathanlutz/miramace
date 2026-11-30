@@ -7,6 +7,7 @@ This file is just the HTTP layer. The real pieces live in their own files:
                  its timeline of what has happened, and its simulated clock
     engine.py -> runs a case's tasks as they come due; this is what moves
                  a case forward on its own
+    readers.py -> what Claude fills in after each call (schemas + instructions)
     phone.py  -> places a phone call and returns the transcript
     world.py  -> MOCK: the people on the other end of the phone
     llm.py    -> the only file that talks to Claude

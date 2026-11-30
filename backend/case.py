@@ -75,6 +75,7 @@ class Supplier(BaseModel):
     status: SupplierStatus = "not_called"
     note: str | None = None  # one line: why they can or can't serve her
 
+
 # Who on our side did something on the case:
 #   system   -> plain code (deciding what's next, checking Medicare's rules)
 #   ai       -> Claude (making calls, reading what was said)

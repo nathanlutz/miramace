@@ -11,14 +11,20 @@ was said), never to decide what happens next.
 """
 
 from datetime import datetime, timedelta
-from typing import Literal
-
-from pydantic import BaseModel
 
 import llm
 import phone
 import world
 from case import Case, Supplier, Task
+from readers import (
+    READ_ORDER_CALL,
+    READ_PATIENT_CALL,
+    READ_SUPPLIER_CALL,
+    SUPPLIER_REQUIREMENTS,
+    OrderCallOutcome,
+    PatientCallOutcome,
+    SupplierCallOutcome,
+)
 
 # How long to wait for the PCP's office before following up on the order.
 ORDER_FOLLOW_UP_AFTER = timedelta(days=2)
@@ -251,110 +257,6 @@ def call_patient(case: Case) -> None:
             f"Eleanor isn't clearly on board (agrees: {outcome.agrees_to_plan}, "
             f"understands cost: {outcome.understands_cost}). This needs a care advocate.",
         )
-
-
-# ---------------------------------------------------------------------------
-# Reading calls: what Claude fills in after each call
-# ---------------------------------------------------------------------------
-
-
-class OrderCallOutcome(BaseModel):
-    """What a call to the PCP's office told us about the written order."""
-
-    # The summary comes first on purpose: Claude writes out what was said,
-    # then picks the label, so the label follows from the facts.
-    summary: str
-    order: Literal["signed", "waiting_for_signature", "nothing_on_file", "refused", "unclear"]
-
-
-READ_ORDER_CALL = """\
-You are reading the transcript of a call we made to a doctor's office about a
-patient's signed written order for medical equipment.
-
-First, `summary`: one short, plain sentence (under 30 words) for the case timeline
-saying what the office told us, and what (if anything) they did about it on this call.
-
-Then, `order`: where the order stands *at the end of the call*:
-
-- signed: the office says the doctor has signed the written order
-- waiting_for_signature: the request is now with the doctor to sign. This includes
-  when the office had nothing on file but took the request down on this call.
-- nothing_on_file: at the end of the call the office still has no request: they
-  didn't find one and didn't take one
-- refused: the office or doctor won't issue the order
-- unclear: the call doesn't say, or the office contradicted itself
-
-Judge only by what the office said, not by what we hoped. The label must agree
-with your summary."""
-
-
-YesNo = Literal["yes", "no", "unclear"]
-
-
-class SupplierCallOutcome(BaseModel):
-    """What a call told us about whether a supplier can serve the patient."""
-
-    summary: str
-    taking_new_medicare_patients: YesNo
-    accepts_assignment: YesNo
-    has_equipment_in_stock: YesNo
-    delivers_to_patient: YesNo
-    earliest_delivery: str | None  # in their words, e.g. "Thursday" or "in 3 business days"
-
-
-# Everything a supplier must say yes to, and how to describe a "no" to each.
-SUPPLIER_REQUIREMENTS = {
-    "taking_new_medicare_patients": "Not taking new Medicare patients",
-    "accepts_assignment": "Won't accept Medicare assignment",
-    "has_equipment_in_stock": "Out of stock",
-    "delivers_to_patient": "Doesn't deliver to her area",
-}
-
-READ_SUPPLIER_CALL = """\
-You are reading the transcript of a call we made to a medical equipment supplier
-to see whether they can provide a wheelchair for a patient.
-
-First, `summary`: one short, plain sentence (under 30 words) for the case
-timeline saying what the supplier told us.
-
-Then answer each question with yes, no or unclear, judging only by what the
-supplier said:
-- taking_new_medicare_patients: will they take her on as a new Medicare patient?
-- accepts_assignment: do they accept Medicare assignment for her claim?
-- has_equipment_in_stock: do they have the wheelchair in stock now?
-- delivers_to_patient: will they deliver to where she lives (her ZIP code)?
-
-Use "unclear" if it wasn't asked, wasn't answered, or the answer was vague. If they
-refused one thing early and the rest never came up, those are "unclear", not "no".
-`earliest_delivery`: how soon they said they could deliver, in their words, or null."""
-
-
-class PatientCallOutcome(BaseModel):
-    """What a call told us about whether the patient is on board."""
-
-    summary: str
-    agrees_to_plan: YesNo
-    understands_cost: YesNo
-    delivery_preference: str | None  # when she'd like delivery, in her words
-    concerns: str | None  # anything she's still worried about
-
-
-READ_PATIENT_CALL = """\
-You are reading the transcript of a call we made to a patient to explain the plan
-for her wheelchair: which supplier will deliver it, and what she'll owe.
-
-First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
-
-Then, judging only by what she said:
-- agrees_to_plan: is she OK going ahead with this supplier and plan?
-- understands_cost: by the end of the call, does she understand how her share works
-  (the deductible if not met, plus 20%, with the exact amount coming from the
-  supplier)? Being a bit uneasy until she hears the exact figure is normal and
-  still "yes". "no" only if she's still confused about how it works, or says she
-  won't go ahead without a number from us.
-- delivery_preference: when she'd like delivery, in her words, or null.
-- concerns: anything she's still worried about, in a few words, or null. Put
-  leftover unease (like wanting the exact dollar amount) here."""
 
 
 HANDLERS = {
