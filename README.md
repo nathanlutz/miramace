@@ -60,7 +60,7 @@ backend/
   readers.py   what Claude fills in after each call (schemas + instructions; structured outputs)
   llm.py       the only file that talks to Claude
   world.py     MOCK: the doctor's office, the 12 suppliers and Eleanor, each played by Claude
-  tests/       34 tests of the decisions, with Claude and the phone stubbed out
+  tests/       35 tests of the decisions, with Claude and the phone stubbed out
 frontend/      React + TypeScript + Vite + Tailwind (one page)
 ```
 

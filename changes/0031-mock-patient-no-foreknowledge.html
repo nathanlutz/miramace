@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0031 · Stop the mock patient knowing how the run turns out</title>
+<meta name="change-number" content="31">
+<meta name="change-title" content="Stop the mock patient knowing how the run turns out">
+<meta name="change-date" content="2026-11-29">
+<meta name="change-stats" content="5 files · +57 −15">
+<meta name="change-summary" content="Two places where the mock Eleanor (world.py) had the system&#x27;s answers written into her script:">
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --subtle: #f6f8fa;
+  --accent: #0969da;
+  --add-bg: #dafbe1; --add-num: #ccffd8; --add-x: #abf2bc; --add-fg: #1a7f37;
+  --del-bg: #ffebe9; --del-num: #ffd7d5; --del-x: #ff818266; --del-fg: #d1242f;
+  --hunk-bg: #ddf4ff; --hunk-fg: #59636e; --code: #eff1f3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+    --accent: #4493f8;
+    --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+    --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+    --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --subtle: #151b23;
+  --accent: #4493f8;
+  --add-bg: #2ea04326; --add-num: #3fb9504d; --add-x: #2ea04366; --add-fg: #3fb950;
+  --del-bg: #f8514926; --del-num: #f851494d; --del-x: #f8514966; --del-fg: #f85149;
+  --hunk-bg: #388bfd1a; --hunk-fg: #9198a1; --code: #262c36;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .code, .path { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 16px 64px; }
+.crumbs { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+.crumbs span { margin: 0 4px; }
+
+.page-head { border: 1px solid var(--border); border-radius: 6px; padding: 20px 24px; margin-bottom: 16px; }
+.eyebrow { font-size: 12px; color: var(--muted); }
+h1 { font-size: 24px; font-weight: 600; margin: 4px 0 12px; letter-spacing: -0.01em; }
+.summary { max-width: 860px; }
+.summary h2 { font-size: 15px; font-weight: 600; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.summary p { margin: 0 0 10px; }
+.summary ul { margin: 0 0 10px; padding-left: 22px; }
+.summary li { margin: 3px 0; }
+.summary code { font-size: 85%; background: var(--code); padding: 0.15em 0.4em; border-radius: 6px; }
+
+.toc { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; overflow: hidden; }
+.toc-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--subtle); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.toc ul { list-style: none; margin: 0; padding: 6px 0; }
+.toc li { display: flex; align-items: center; gap: 12px; padding: 4px 16px; }
+.toc li a { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; color: var(--fg); }
+.toc li a .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.spacer { flex: 1; }
+.btn { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; }
+.btn:hover { background: var(--subtle); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #bf8700; }
+.dot.added { background: var(--add-fg); } .dot.deleted { background: var(--del-fg); } .dot.renamed { background: var(--accent); }
+
+.stat { font-size: 12px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.stat .a { color: var(--add-fg); } .stat .d { color: var(--del-fg); }
+.blocks { display: inline-flex; gap: 1px; margin-left: 2px; }
+.blocks i { width: 8px; height: 8px; border-radius: 1px; background: var(--border); }
+.blocks i.g { background: var(--add-fg); } .blocks i.r { background: var(--del-fg); }
+
+.file { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; }
+.file-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; background: var(--subtle); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; cursor: pointer; }
+.file.closed .file-head { border-bottom: none; border-radius: 6px; }
+.file.closed .file-body { display: none; }
+.file .path { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.chev { background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 4px; }
+.chev svg { fill: currentColor; transition: transform .12s; }
+.file.closed .chev svg { transform: rotate(-90deg); }
+.badge { font-size: 11px; font-weight: 500; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.badge.added { color: var(--add-fg); border-color: currentColor; }
+.badge.deleted { color: var(--del-fg); border-color: currentColor; }
+.viewed { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--bg); cursor: pointer; white-space: nowrap; }
+
+.scroll { overflow-x: auto; }
+table.diff { border-collapse: collapse; width: 100%; font-size: 12px; line-height: 20px; }
+.diff td { padding: 0; vertical-align: top; }
+.diff .num { width: 1%; min-width: 50px; padding: 0 10px; text-align: right; color: var(--muted); user-select: none; }
+.diff .num::before { content: attr(data-n); }
+.diff .code { padding: 0 16px 0 0; white-space: pre; }
+.diff .sign { display: inline-block; width: 22px; text-align: center; user-select: none; color: var(--muted); }
+.diff tr.add .code { background: var(--add-bg); } .diff tr.add .num { background: var(--add-num); }
+.diff tr.del .code { background: var(--del-bg); } .diff tr.del .num { background: var(--del-num); }
+.diff tr.add .sign { color: var(--add-fg); } .diff tr.del .sign { color: var(--del-fg); }
+.diff tr.add .x { background: var(--add-x); border-radius: 2px; }
+.diff tr.del .x { background: var(--del-x); border-radius: 2px; }
+.diff tr.hunk td { background: var(--hunk-bg); color: var(--hunk-fg); }
+.diff tr.hunk .code { padding: 4px 16px 4px 10px; }
+.diff tr.note .code { color: var(--muted); font-style: italic; padding-left: 10px; }
+.notice { padding: 14px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+.link { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+.link:hover { text-decoration: underline; }
+
+ul.index { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+ul.index li { padding: 14px 16px; border-top: 1px solid var(--border); }
+ul.index li:first-child { border-top: 0; }
+ul.index a { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; color: var(--fg); }
+ul.index a:hover .t { color: var(--accent); }
+ul.index .num { font-family: ui-monospace, monospace; color: var(--muted); grid-row: span 2; padding-top: 1px; }
+ul.index .t { font-weight: 600; font-size: 15px; }
+ul.index .s { color: var(--muted); font-size: 13px; }
+ul.index .meta { display: block; margin-left: 48px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+ul.index .empty { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .page-head { padding: 16px; }
+  h1 { font-size: 20px; }
+  .file-head { flex-wrap: wrap; }
+  .file-head .stat { order: 3; }
+  .diff .num { min-width: 36px; padding: 0 6px; }
+  ul.index .meta { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="crumbs"><a href="index.html">All changes</a> <span>/</span> 0031</nav>
+  <header class="page-head">
+    <div class="eyebrow">Change 0031 · 2026-11-29 · on top of 05de605</div>
+    <h1>Stop the mock patient knowing how the run turns out</h1>
+    <div class="summary"><p>Two places where the mock Eleanor (<code>world.py</code>) had the system&#x27;s answers written into her script:</p>
+<ul><li><strong>The update call</strong> said &quot;ChicagoLand phoned you; you were told Northside before&quot;, whatever the engine had actually chosen. If a run booked Halsted, Eleanor would contradict Mira. Now the engine passes in the supplier it actually booked, and the one she was told about before if it changed.</li><li><strong>The plan call</strong> said she&#x27;d be relieved by &quot;a clear figure (around $125)&quot;, which is the estimate the code works out. Now she has a budget (about $200) and wants a real number, which is a trait of hers, not our output.</li></ul>
+<p>New test: the update persona names the supplier we actually booked. Checked with real calls: Halsted after Northside (she asks why, accepts, no escalation), and the plan call (she agrees at $125.60).</p></div>
+  </header>
+
+  <section class="toc">
+    <div class="toc-head">
+      <strong>5 files changed</strong>
+      <span class="stat"><span class="a">+57</span> <span class="d">−15</span></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-all="open">Expand all</button>
+      <button type="button" class="btn" data-all="close">Collapse all</button>
+    </div>
+    <ul><li><a href="#file-0"><span class="dot modified"></span><span class="path">README.md</span></a><span class="stat"><span class="a">+1</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span></li><li><a href="#file-1"><span class="dot modified"></span><span class="path">WRITEUP.md</span></a><span class="stat"><span class="a">+1</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span></li><li><a href="#file-2"><span class="dot modified"></span><span class="path">backend/engine.py</span></a><span class="stat"><span class="a">+7</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span></li><li><a href="#file-3"><span class="dot modified"></span><span class="path">backend/tests/test_engine.py</span></a><span class="stat"><span class="a">+19</span> <span class="d">−0</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span></li><li><a href="#file-4"><span class="dot modified"></span><span class="path">backend/world.py</span></a><span class="stat"><span class="a">+29</span> <span class="d">−12</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span></li></ul>
+  </section>
+
+  
+<section class="file" id="file-0" data-path="README.md">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+1</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span>
+    <span class="path">README.md</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -59,9 +59,9 @@ backend/</td></tr><tr class="ctx"><td class="num" data-n="59"></td><td class="num" data-n="59"></td><td class="code"><span class="sign"> </span>  phone.py     places a call: Claude (&quot;Mira&quot;) talks to whoever picks up, returns the transcript</td></tr><tr class="ctx"><td class="num" data-n="60"></td><td class="num" data-n="60"></td><td class="code"><span class="sign"> </span>  readers.py   what Claude fills in after each call (schemas + instructions; structured outputs)</td></tr><tr class="ctx"><td class="num" data-n="61"></td><td class="num" data-n="61"></td><td class="code"><span class="sign"> </span>  llm.py       the only file that talks to Claude</td></tr><tr class="ctx"><td class="num" data-n="62"></td><td class="num" data-n="62"></td><td class="code"><span class="sign"> </span>  world.py     MOCK: the doctor&#x27;s office, the 12 suppliers and Eleanor, each played by Claude</td></tr><tr class="del"><td class="num" data-n="63"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>  tests/       <span class="x">34</span> tests of the decisions, with Claude and the phone stubbed out</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="63"></td><td class="code"><span class="sign">+</span>  tests/       <span class="x">35</span> tests of the decisions, with Claude and the phone stubbed out</td></tr><tr class="ctx"><td class="num" data-n="64"></td><td class="num" data-n="64"></td><td class="code"><span class="sign"> </span>frontend/      React + TypeScript + Vite + Tailwind (one page)</td></tr><tr class="ctx"><td class="num" data-n="65"></td><td class="num" data-n="65"></td><td class="code"><span class="sign"> </span>```</td></tr><tr class="ctx"><td class="num" data-n="66"></td><td class="num" data-n="66"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="67"></td><td class="num" data-n="67"></td><td class="code"><span class="sign"> </span>**Where AI sits:** Claude *talks* (`phone.py`) and *reads* (`readers.py`), and nothing else.</td></tr></table></div></div>
+</section>
+<section class="file" id="file-1" data-path="WRITEUP.md">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+1</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></span>
+    <span class="path">WRITEUP.md</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -49,9 +49,9 @@ decides what happens next or when. It never judges the billing code: that&#x27;s a st</td></tr><tr class="ctx"><td class="num" data-n="49"></td><td class="num" data-n="49"></td><td class="code"><span class="sign"> </span>and it runs even if Claude&#x27;s label disagrees. It never decides whether a supplier qualifies (all</td></tr><tr class="ctx"><td class="num" data-n="50"></td><td class="num" data-n="50"></td><td class="code"><span class="sign"> </span>four answers must be &quot;yes&quot;) or whether to escalate. It never does the money: code works out</td></tr><tr class="ctx"><td class="num" data-n="51"></td><td class="num" data-n="51"></td><td class="code"><span class="sign"> </span>Eleanor&#x27;s share from Medicare&#x27;s approved amount and her remaining deductible, and Mira may quote</td></tr><tr class="ctx"><td class="num" data-n="52"></td><td class="num" data-n="52"></td><td class="code"><span class="sign"> </span>only those figures. Those are the decisions where a wrong answer costs Eleanor money or time, so</td></tr><tr class="del"><td class="num" data-n="53"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>they&#x27;re plain code, covered by **<span class="x">34</span> tests that stub Claude out and run offline in under a second**.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="53"></td><td class="code"><span class="sign">+</span>they&#x27;re plain code, covered by **<span class="x">35</span> tests that stub Claude out and run offline in under a second**.</td></tr><tr class="ctx"><td class="num" data-n="54"></td><td class="num" data-n="54"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="55"></td><td class="num" data-n="55"></td><td class="code"><span class="sign"> </span>**Escalation is explicit and rare.** Each trigger is one named `case.escalate(...)` line, for</td></tr><tr class="ctx"><td class="num" data-n="56"></td><td class="num" data-n="56"></td><td class="code"><span class="sign"> </span>example: the order is refused or unreadable, five office calls without a usable order, no</td></tr><tr class="ctx"><td class="num" data-n="57"></td><td class="num" data-n="57"></td><td class="code"><span class="sign"> </span>supplier can serve her, three missed calls to Eleanor, or she&#x27;s unsure about cost. Most triggers</td></tr></table></div></div>
+</section>
+<section class="file" id="file-2" data-path="backend/engine.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+7</span> <span class="d">−1</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span>
+    <span class="path">backend/engine.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -534,9 +534,15 @@ def update_patient(case: Case) -&gt; None:</td></tr><tr class="ctx"><td class="num" data-n="534"></td><td class="num" data-n="534"></td><td class="code"><span class="sign"> </span>    supplier = case.supplier(case.chosen_supplier)</td></tr><tr class="ctx"><td class="num" data-n="535"></td><td class="num" data-n="535"></td><td class="code"><span class="sign"> </span>    changed = case.supplier_told_to_patient not in (None, supplier.id)</td></tr><tr class="ctx"><td class="num" data-n="536"></td><td class="num" data-n="536"></td><td class="code"><span class="sign"> </span>    previous = case.supplier(case.supplier_told_to_patient).name if changed else None</td></tr><tr class="ctx"><td class="num" data-n="537"></td><td class="num" data-n="537"></td><td class="code"><span class="sign"> </span>    transcript = phone.call(</td></tr><tr class="del"><td class="num" data-n="538"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>        persona=world.patient(case.calls_to(&quot;patient&quot;) + 1, topic=&quot;update&quot;, scenario=case.scenario),</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="538"></td><td class="code"><span class="sign">+</span>        persona=world.patient(</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="539"></td><td class="code"><span class="sign">+</span>            case.calls_to(&quot;patient&quot;) + 1,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="540"></td><td class="code"><span class="sign">+</span>            topic=&quot;update&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="541"></td><td class="code"><span class="sign">+</span>            scenario=case.scenario,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="542"></td><td class="code"><span class="sign">+</span>            delivering=supplier.name,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="543"></td><td class="code"><span class="sign">+</span>            told_before=previous,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="544"></td><td class="code"><span class="sign">+</span>        ),</td></tr><tr class="ctx"><td class="num" data-n="539"></td><td class="num" data-n="545"></td><td class="code"><span class="sign"> </span>        today=today(case),</td></tr><tr class="ctx"><td class="num" data-n="540"></td><td class="num" data-n="546"></td><td class="code"><span class="sign"> </span>        goal=(</td></tr><tr class="ctx"><td class="num" data-n="541"></td><td class="num" data-n="547"></td><td class="code"><span class="sign"> </span>            &quot;Update the patient on her wheelchair delivery: &quot;</td></tr><tr class="ctx"><td class="num" data-n="542"></td><td class="num" data-n="548"></td><td class="code"><span class="sign"> </span>            + (</td></tr></table></div></div>
+</section>
+<section class="file" id="file-3" data-path="backend/tests/test_engine.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+19</span> <span class="d">−0</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></span>
+    <span class="path">backend/tests/test_engine.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -20,8 +20,9 @@ from readers import (</td></tr><tr class="ctx"><td class="num" data-n="20"></td><td class="num" data-n="20"></td><td class="code"><span class="sign"> </span>    BookingCallOutcome,</td></tr><tr class="ctx"><td class="num" data-n="21"></td><td class="num" data-n="21"></td><td class="code"><span class="sign"> </span>    DeliveryCheckCallOutcome,</td></tr><tr class="ctx"><td class="num" data-n="22"></td><td class="num" data-n="22"></td><td class="code"><span class="sign"> </span>    OrderCallOutcome,</td></tr><tr class="ctx"><td class="num" data-n="23"></td><td class="num" data-n="23"></td><td class="code"><span class="sign"> </span>    PatientCallOutcome,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="24"></td><td class="code"><span class="sign">+</span>    PatientUpdateCallOutcome,</td></tr><tr class="ctx"><td class="num" data-n="24"></td><td class="num" data-n="25"></td><td class="code"><span class="sign"> </span>    SupplierCallOutcome,</td></tr><tr class="ctx"><td class="num" data-n="25"></td><td class="num" data-n="26"></td><td class="code"><span class="sign"> </span>    SupplierCheckCallOutcome,</td></tr><tr class="ctx"><td class="num" data-n="26"></td><td class="num" data-n="27"></td><td class="code"><span class="sign"> </span>)</td></tr><tr class="ctx"><td class="num" data-n="27"></td><td class="num" data-n="28"></td><td class="code"><span class="sign"> </span></td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -251,8 +252,26 @@ def test_supplier_who_goes_silent_is_dropped_for_the_backup(case, world):</td></tr><tr class="ctx"><td class="num" data-n="251"></td><td class="num" data-n="252"></td><td class="code"><span class="sign"> </span>    assert case.chosen_supplier == backup.id</td></tr><tr class="ctx"><td class="num" data-n="252"></td><td class="num" data-n="253"></td><td class="code"><span class="sign"> </span>    assert [t.kind for t in case.tasks] == [&quot;book_delivery&quot;]</td></tr><tr class="ctx"><td class="num" data-n="253"></td><td class="num" data-n="254"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="254"></td><td class="num" data-n="255"></td><td class="code"><span class="sign"> </span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="256"></td><td class="code"><span class="sign">+</span>def test_patient_hears_from_the_supplier_we_actually_booked(case, world, monkeypatch):</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="257"></td><td class="code"><span class="sign">+</span>    # The mock Eleanor must know what really happened, not what usually happens in the demo.</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="258"></td><td class="code"><span class="sign">+</span>    ready_for_handoff(case)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="259"></td><td class="code"><span class="sign">+</span>    told, booked = case.suppliers[0], case.suppliers[2]</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="260"></td><td class="code"><span class="sign">+</span>    case.supplier_told_to_patient, case.chosen_supplier = told.id, booked.id</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="261"></td><td class="code"><span class="sign">+</span>    personas = []</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="262"></td><td class="code"><span class="sign">+</span>    monkeypatch.setattr(phone, &quot;call&quot;, lambda **kw: personas.append(kw[&quot;persona&quot;]) or [Turn(speaker=&quot;them&quot;, text=&quot;(stub)&quot;)])</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="263"></td><td class="code"><span class="sign">+</span>    world.outcomes = [</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="264"></td><td class="code"><span class="sign">+</span>        PatientUpdateCallOutcome(</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="265"></td><td class="code"><span class="sign">+</span>            summary=&quot;(stub)&quot;, knows_delivery_date=&quot;yes&quot;, date_works_for_her=&quot;yes&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="266"></td><td class="code"><span class="sign">+</span>            requested_date=None, supplier_explained_cost=&quot;yes&quot;, concerns=None,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="267"></td><td class="code"><span class="sign">+</span>        )</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="268"></td><td class="code"><span class="sign">+</span>    ]</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="269"></td><td class="code"><span class="sign">+</span>    engine.update_patient(case)</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="270"></td><td class="code"><span class="sign">+</span>    assert f&quot;{booked.name} phoned you&quot; in personas[0].instructions</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="271"></td><td class="code"><span class="sign">+</span>    assert f&quot;told a different company, {told.name}&quot; in personas[0].instructions</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="272"></td><td class="code"><span class="sign">+</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="273"></td><td class="code"><span class="sign">+</span></td></tr><tr class="ctx"><td class="num" data-n="255"></td><td class="num" data-n="274"></td><td class="code"><span class="sign"> </span>def test_booking_without_a_fax_number_goes_to_an_advocate(case, world):</td></tr><tr class="ctx"><td class="num" data-n="256"></td><td class="num" data-n="275"></td><td class="code"><span class="sign"> </span>    ready_for_handoff(case)</td></tr><tr class="ctx"><td class="num" data-n="257"></td><td class="num" data-n="276"></td><td class="code"><span class="sign"> </span>    engine.start_handoff(case)</td></tr><tr class="ctx"><td class="num" data-n="258"></td><td class="num" data-n="277"></td><td class="code"><span class="sign"> </span>    world.outcomes = [</td></tr></table></div></div>
+</section>
+<section class="file" id="file-4" data-path="backend/world.py">
+  <header class="file-head">
+    <button type="button" class="chev" aria-label="Toggle file" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M12.78 5.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 6.28a.75.75 0 0 1 1.06-1.06L8 8.94l3.72-3.72a.75.75 0 0 1 1.06 0Z"/></svg>
+    </button>
+    <span class="stat"><span class="a">+29</span> <span class="d">−12</span> <span class="blocks"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></span>
+    <span class="path">backend/world.py</span>
+    
+    <label class="viewed"><input type="checkbox" data-viewed> Viewed</label>
+  </header>
+  <div class="file-body"><div class="scroll"><table class="diff"><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -159,14 +159,24 @@ PATIENT_BASICS = &quot;&quot;&quot;\</td></tr><tr class="ctx"><td class="num" data-n="159"></td><td class="num" data-n="159"></td><td class="code"><span class="sign"> </span>You&#x27;re friendly and glad someone is helping with your wheelchair. You&#x27;re a little</td></tr><tr class="ctx"><td class="num" data-n="160"></td><td class="num" data-n="160"></td><td class="code"><span class="sign"> </span>hard of hearing, so now and then you ask the caller to repeat something. Your</td></tr><tr class="ctx"><td class="num" data-n="161"></td><td class="num" data-n="161"></td><td class="code"><span class="sign"> </span>address is 4721 N Lincoln Ave, Chicago 60625; you were born March 14, 1954.&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="162"></td><td class="num" data-n="162"></td><td class="code"><span class="sign"> </span></td></tr><tr class="del"><td class="num" data-n="163"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>PATIENT_UPDATE = &quot;&quot;&quot;\</td></tr><tr class="del"><td class="num" data-n="164"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>Since the last call, ChicagoLand Durable Medical phoned you. They went over what</td></tr><tr class="del"><td class="num" data-n="165"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>you&#x27;ll owe (less than you feared; you&#x27;re relieved) and set a delivery date with you;</td></tr><tr class="del"><td class="num" data-n="166"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>whatever date the caller mentions sounds right. Earlier you were told a different</td></tr><tr class="del"><td class="num" data-n="167"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>company, Northside, would bring it; if the caller says it&#x27;s now ChicagoLand, ask why,</td></tr><tr class="del"><td class="num" data-n="168"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>then accept a simple explanation. You have no other concerns.&quot;&quot;&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="163"></td><td class="code"><span class="sign">+</span>def patient_update(delivering: str, told_before: str | None) -&gt; str:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="164"></td><td class="code"><span class="sign">+</span>    &quot;&quot;&quot;What Eleanor knows when we call with an update. In this mock world, the supplier</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="165"></td><td class="code"><span class="sign">+</span>    we booked always phones her first. `told_before` is the supplier we&#x27;d named to her,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="166"></td><td class="code"><span class="sign">+</span>    if it&#x27;s no longer the one delivering.&quot;&quot;&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="167"></td><td class="code"><span class="sign">+</span>    text = (</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="168"></td><td class="code"><span class="sign">+</span>        f&quot;Since the last call, {delivering} phoned you. They went over what you&#x27;ll owe\n&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="169"></td><td class="code"><span class="sign">+</span>        &quot;(less than you feared; you&#x27;re relieved) and set a delivery date with you;\n&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="170"></td><td class="code"><span class="sign">+</span>        &quot;whatever date the caller mentions sounds right.&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="171"></td><td class="code"><span class="sign">+</span>    )</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="172"></td><td class="code"><span class="sign">+</span>    if told_before:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="173"></td><td class="code"><span class="sign">+</span>        text += (</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="174"></td><td class="code"><span class="sign">+</span>            f&quot; Earlier you were told a different company, {told_before}, would bring it;\n&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="175"></td><td class="code"><span class="sign">+</span>            f&quot;if the caller says it&#x27;s now {delivering}, ask why, then accept a simple explanation.&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="176"></td><td class="code"><span class="sign">+</span>        )</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="177"></td><td class="code"><span class="sign">+</span>    return text + &quot; You have no other concerns.&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="178"></td><td class="code"><span class="sign">+</span></td></tr><tr class="ctx"><td class="num" data-n="169"></td><td class="num" data-n="179"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="170"></td><td class="num" data-n="180"></td><td class="code"><span class="sign"> </span>PATIENT_DELIVERED = &quot;&quot;&quot;\</td></tr><tr class="ctx"><td class="num" data-n="171"></td><td class="num" data-n="181"></td><td class="code"><span class="sign"> </span>Your wheelchair arrived this morning. It&#x27;s a standard manual wheelchair, the driver</td></tr><tr class="ctx"><td class="num" data-n="172"></td><td class="num" data-n="182"></td><td class="code"><span class="sign"> </span>showed you how to fold it, and it works well. You&#x27;re very happy.&quot;&quot;&quot;</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -178,16 +188,23 @@ showed you how to fold it, and it works well. You&#x27;re very happy.&quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="178"></td><td class="num" data-n="188"></td><td class="code"><span class="sign"> </span>#                    advocate has to step in before the system can carry on</td></tr><tr class="ctx"><td class="num" data-n="179"></td><td class="num" data-n="189"></td><td class="code"><span class="sign"> </span>MISSED_CALLS_BEFORE_ANSWERING = {&quot;as_written&quot;: 1, &quot;hard_to_reach&quot;: 3}</td></tr><tr class="ctx"><td class="num" data-n="180"></td><td class="num" data-n="190"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="181"></td><td class="num" data-n="191"></td><td class="code"><span class="sign"> </span></td></tr><tr class="del"><td class="num" data-n="182"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>def patient(attempt: int, topic: str = &quot;plan&quot;, scenario: str = &quot;as_written&quot;) -&gt; Persona:</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="192"></td><td class="code"><span class="sign">+</span>def patient(</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="193"></td><td class="code"><span class="sign">+</span>    attempt: int,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="194"></td><td class="code"><span class="sign">+</span>    topic: str = &quot;plan&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="195"></td><td class="code"><span class="sign">+</span>    scenario: str = &quot;as_written&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="196"></td><td class="code"><span class="sign">+</span>    delivering: str = &quot;&quot;,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="197"></td><td class="code"><span class="sign">+</span>    told_before: str | None = None,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="198"></td><td class="code"><span class="sign">+</span>) -&gt; Persona:</td></tr><tr class="ctx"><td class="num" data-n="183"></td><td class="num" data-n="199"></td><td class="code"><span class="sign"> </span>    &quot;&quot;&quot;Eleanor Martinez herself. Misses our first call (or first three); picks up after that.</td></tr><tr class="ctx"><td class="num" data-n="184"></td><td class="num" data-n="200"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="185"></td><td class="num" data-n="201"></td><td class="code"><span class="sign"> </span>    `topic` is where things stand when we call: &quot;plan&quot; (first time we explain the</td></tr><tr class="ctx"><td class="num" data-n="186"></td><td class="num" data-n="202"></td><td class="code"><span class="sign"> </span>    plan), &quot;update&quot; (after the supplier has called her), &quot;delivered&quot; (it&#x27;s arrived).</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="203"></td><td class="code"><span class="sign">+</span>    For &quot;update&quot;, `delivering` and `told_before` say which suppliers she&#x27;s heard about.</td></tr><tr class="ctx"><td class="num" data-n="187"></td><td class="num" data-n="204"></td><td class="code"><span class="sign"> </span>    &quot;&quot;&quot;</td></tr><tr class="ctx"><td class="num" data-n="188"></td><td class="num" data-n="205"></td><td class="code"><span class="sign"> </span>    if topic == &quot;update&quot;:</td></tr><tr class="del"><td class="num" data-n="189"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>        instructions = f&quot;{PATIENT_BASICS}\n\n{<span class="x">PATIENT_UPDATE</span>}&quot;</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="206"></td><td class="code"><span class="sign">+</span>        instructions = f&quot;{PATIENT_BASICS}\n\n{<span class="x">patient_update(delivering, told_before)</span>}&quot;</td></tr><tr class="ctx"><td class="num" data-n="190"></td><td class="num" data-n="207"></td><td class="code"><span class="sign"> </span>    elif topic == &quot;delivered&quot;:</td></tr><tr class="ctx"><td class="num" data-n="191"></td><td class="num" data-n="208"></td><td class="code"><span class="sign"> </span>        instructions = f&quot;{PATIENT_BASICS}\n\n{PATIENT_DELIVERED}&quot;</td></tr><tr class="ctx"><td class="num" data-n="192"></td><td class="num" data-n="209"></td><td class="code"><span class="sign"> </span>    else:</td></tr><tr class="ctx"><td class="num" data-n="193"></td><td class="num" data-n="210"></td><td class="code"><span class="sign"> </span>        instructions = PATIENT_BASICS + &quot;\n\n&quot; + PATIENT_PLAN</td></tr><tr class="hunk"><td class="num" colspan="2"></td><td class="code">@@ -200,12 +217,12 @@ def patient(attempt: int, topic: str = &quot;plan&quot;, scenario: str = &quot;as_written&quot;) -&gt;</td></tr><tr class="ctx"><td class="num" data-n="200"></td><td class="num" data-n="217"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="201"></td><td class="num" data-n="218"></td><td class="code"><span class="sign"> </span>PATIENT_PLAN = &quot;&quot;&quot;\</td></tr><tr class="ctx"><td class="num" data-n="202"></td><td class="num" data-n="219"></td><td class="code"><span class="sign"> </span>You assumed Medicare would pay for all of it. When you hear you&#x27;ll owe something,</td></tr><tr class="ctx"><td class="num" data-n="203"></td><td class="num" data-n="220"></td><td class="code"><span class="sign"> </span>you get worried and ask how much that is in dollars. You don&#x27;t remember how much</td></tr><tr class="del"><td class="num" data-n="204"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>of your Part B deductible you&#x27;ve paid this year. <span class="x">If</span> <span class="x">the</span> <span class="x">caller</span> <span class="x">gives</span> <span class="x">you</span> <span class="x">a</span> <span class="x">clear</span></td></tr><tr class="del"><td class="num" data-n="205"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>figure <span class="x">(around</span> <span class="x">$125)</span> and explains how it&#x27;s made<span class="x"> up, you&#x27;re relieved: that&#x27;s</span></td></tr><tr class="del"><td class="num" data-n="206"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span><span class="x">manageable for</span> you, and knowing the supplier will confirm the exact amount before</td></tr><tr class="del"><td class="num" data-n="207"></td><td class="num" data-n=""></td><td class="code"><span class="sign">-</span>delivery is enough. Say yes, go ahead. If they&#x27;re vague or can&#x27;t give you a figure,</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="221"></td><td class="code"><span class="sign">+</span>of your Part B deductible you&#x27;ve paid this year. <span class="x">You</span> <span class="x">can</span> <span class="x">manage</span> <span class="x">up</span> <span class="x">to</span> <span class="x">about</span> <span class="x">$200.</span></td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="222"></td><td class="code"><span class="sign">+</span><span class="x">If the caller gives you a clear dollar </span>figure <span class="x">within</span> <span class="x">that</span> and explains how it&#x27;s made</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="223"></td><td class="code"><span class="sign">+</span><span class="x">up,</span> you<span class="x">&#x27;re relieved</span>, and knowing the supplier will confirm the exact amount before</td></tr><tr class="add"><td class="num" data-n=""></td><td class="num" data-n="224"></td><td class="code"><span class="sign">+</span>delivery is enough.<span class="x"> (You can&#x27;t check their arithmetic; you just want a real number.)</span> Say yes, go ahead. If they&#x27;re vague or can&#x27;t give you a figure,</td></tr><tr class="ctx"><td class="num" data-n="208"></td><td class="num" data-n="225"></td><td class="code"><span class="sign"> </span>stay worried and say so.</td></tr><tr class="ctx"><td class="num" data-n="209"></td><td class="num" data-n="226"></td><td class="code"><span class="sign"> </span></td></tr><tr class="ctx"><td class="num" data-n="210"></td><td class="num" data-n="227"></td><td class="code"><span class="sign"> </span>You&#x27;re happy with the plan. Mornings are best for delivery; you have physical</td></tr><tr class="ctx"><td class="num" data-n="211"></td><td class="num" data-n="228"></td><td class="code"><span class="sign"> </span>therapy Tuesday and Thursday afternoons.&quot;&quot;&quot;</td></tr></table></div></div>
+</section>
+</div>
+<script>
+const key = (p) => 'viewed:' + location.pathname + ':' + p;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v ? localStorage.setItem(k, '1') : localStorage.removeItem(k); } catch {} },
+};
+function setOpen(file, open) {
+  file.classList.toggle('closed', !open);
+  file.querySelector('.chev').setAttribute('aria-expanded', String(open));
+}
+document.querySelectorAll('.file').forEach((file) => {
+  const box = file.querySelector('[data-viewed]');
+  if (store.get(key(file.dataset.path))) { box.checked = true; setOpen(file, false); }
+  file.querySelector('.file-head').addEventListener('click', (e) => {
+    if (e.target.closest('.viewed')) return;
+    setOpen(file, file.classList.contains('closed'));
+  });
+  box.addEventListener('change', () => {
+    store.set(key(file.dataset.path), box.checked);
+    setOpen(file, !box.checked);
+  });
+  const reveal = file.querySelector('[data-reveal]');
+  if (reveal) reveal.addEventListener('click', () => {
+    file.querySelector('.hidden-diff').hidden = false;
+    reveal.closest('.notice').remove();
+  });
+});
+document.querySelectorAll('[data-all]').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('.file').forEach((f) => setOpen(f, btn.dataset.all === 'open'));
+}));
+</script>
+</body>
+</html>

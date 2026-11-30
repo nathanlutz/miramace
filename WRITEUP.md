@@ -50,7 +50,7 @@ and it runs even if Claude's label disagrees. It never decides whether a supplie
 four answers must be "yes") or whether to escalate. It never does the money: code works out
 Eleanor's share from Medicare's approved amount and her remaining deductible, and Mira may quote
 only those figures. Those are the decisions where a wrong answer costs Eleanor money or time, so
-they're plain code, covered by **34 tests that stub Claude out and run offline in under a second**.
+they're plain code, covered by **35 tests that stub Claude out and run offline in under a second**.
 
 **Escalation is explicit and rare.** Each trigger is one named `case.escalate(...)` line, for
 example: the order is refused or unreadable, five office calls without a usable order, no

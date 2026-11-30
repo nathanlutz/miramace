@@ -21,6 +21,7 @@ from readers import (
     DeliveryCheckCallOutcome,
     OrderCallOutcome,
     PatientCallOutcome,
+    PatientUpdateCallOutcome,
     SupplierCallOutcome,
     SupplierCheckCallOutcome,
 )
@@ -250,6 +251,24 @@ def test_supplier_who_goes_silent_is_dropped_for_the_backup(case, world):
     assert first.status == "cannot_serve"
     assert case.chosen_supplier == backup.id
     assert [t.kind for t in case.tasks] == ["book_delivery"]
+
+
+def test_patient_hears_from_the_supplier_we_actually_booked(case, world, monkeypatch):
+    # The mock Eleanor must know what really happened, not what usually happens in the demo.
+    ready_for_handoff(case)
+    told, booked = case.suppliers[0], case.suppliers[2]
+    case.supplier_told_to_patient, case.chosen_supplier = told.id, booked.id
+    personas = []
+    monkeypatch.setattr(phone, "call", lambda **kw: personas.append(kw["persona"]) or [Turn(speaker="them", text="(stub)")])
+    world.outcomes = [
+        PatientUpdateCallOutcome(
+            summary="(stub)", knows_delivery_date="yes", date_works_for_her="yes",
+            requested_date=None, supplier_explained_cost="yes", concerns=None,
+        )
+    ]
+    engine.update_patient(case)
+    assert f"{booked.name} phoned you" in personas[0].instructions
+    assert f"told a different company, {told.name}" in personas[0].instructions
 
 
 def test_booking_without_a_fax_number_goes_to_an_advocate(case, world):

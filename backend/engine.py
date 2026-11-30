@@ -535,7 +535,13 @@ def update_patient(case: Case) -> None:
     changed = case.supplier_told_to_patient not in (None, supplier.id)
     previous = case.supplier(case.supplier_told_to_patient).name if changed else None
     transcript = phone.call(
-        persona=world.patient(case.calls_to("patient") + 1, topic="update", scenario=case.scenario),
+        persona=world.patient(
+            case.calls_to("patient") + 1,
+            topic="update",
+            scenario=case.scenario,
+            delivering=supplier.name,
+            told_before=previous,
+        ),
         today=today(case),
         goal=(
             "Update the patient on her wheelchair delivery: "

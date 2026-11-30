@@ -160,12 +160,22 @@ You're friendly and glad someone is helping with your wheelchair. You're a littl
 hard of hearing, so now and then you ask the caller to repeat something. Your
 address is 4721 N Lincoln Ave, Chicago 60625; you were born March 14, 1954."""
 
-PATIENT_UPDATE = """\
-Since the last call, ChicagoLand Durable Medical phoned you. They went over what
-you'll owe (less than you feared; you're relieved) and set a delivery date with you;
-whatever date the caller mentions sounds right. Earlier you were told a different
-company, Northside, would bring it; if the caller says it's now ChicagoLand, ask why,
-then accept a simple explanation. You have no other concerns."""
+def patient_update(delivering: str, told_before: str | None) -> str:
+    """What Eleanor knows when we call with an update. In this mock world, the supplier
+    we booked always phones her first. `told_before` is the supplier we'd named to her,
+    if it's no longer the one delivering."""
+    text = (
+        f"Since the last call, {delivering} phoned you. They went over what you'll owe\n"
+        "(less than you feared; you're relieved) and set a delivery date with you;\n"
+        "whatever date the caller mentions sounds right."
+    )
+    if told_before:
+        text += (
+            f" Earlier you were told a different company, {told_before}, would bring it;\n"
+            f"if the caller says it's now {delivering}, ask why, then accept a simple explanation."
+        )
+    return text + " You have no other concerns."
+
 
 PATIENT_DELIVERED = """\
 Your wheelchair arrived this morning. It's a standard manual wheelchair, the driver
@@ -179,14 +189,21 @@ showed you how to fold it, and it works well. You're very happy."""
 MISSED_CALLS_BEFORE_ANSWERING = {"as_written": 1, "hard_to_reach": 3}
 
 
-def patient(attempt: int, topic: str = "plan", scenario: str = "as_written") -> Persona:
+def patient(
+    attempt: int,
+    topic: str = "plan",
+    scenario: str = "as_written",
+    delivering: str = "",
+    told_before: str | None = None,
+) -> Persona:
     """Eleanor Martinez herself. Misses our first call (or first three); picks up after that.
 
     `topic` is where things stand when we call: "plan" (first time we explain the
     plan), "update" (after the supplier has called her), "delivered" (it's arrived).
+    For "update", `delivering` and `told_before` say which suppliers she's heard about.
     """
     if topic == "update":
-        instructions = f"{PATIENT_BASICS}\n\n{PATIENT_UPDATE}"
+        instructions = f"{PATIENT_BASICS}\n\n{patient_update(delivering, told_before)}"
     elif topic == "delivered":
         instructions = f"{PATIENT_BASICS}\n\n{PATIENT_DELIVERED}"
     else:
@@ -201,10 +218,10 @@ def patient(attempt: int, topic: str = "plan", scenario: str = "as_written") -> 
 PATIENT_PLAN = """\
 You assumed Medicare would pay for all of it. When you hear you'll owe something,
 you get worried and ask how much that is in dollars. You don't remember how much
-of your Part B deductible you've paid this year. If the caller gives you a clear
-figure (around $125) and explains how it's made up, you're relieved: that's
-manageable for you, and knowing the supplier will confirm the exact amount before
-delivery is enough. Say yes, go ahead. If they're vague or can't give you a figure,
+of your Part B deductible you've paid this year. You can manage up to about $200.
+If the caller gives you a clear dollar figure within that and explains how it's made
+up, you're relieved, and knowing the supplier will confirm the exact amount before
+delivery is enough. (You can't check their arithmetic; you just want a real number.) Say yes, go ahead. If they're vague or can't give you a figure,
 stay worried and say so.
 
 You're happy with the plan. Mornings are best for delivery; you have physical
