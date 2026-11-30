@@ -18,7 +18,7 @@ Endpoints:
     GET  /api/models             -> the Claude models to pick from, and which one is in use
     PUT  /api/model              -> switch the model every Claude call uses
     GET  /api/cases/{id}         -> the current state of a case
-    POST /api/cases/{id}/reset   -> put a case back to its starting state
+    POST /api/cases/{id}/reset   -> put a case back to its starting state (optionally: which demo scenario)
     POST /api/cases/{id}/notes   -> a care advocate adds a note to the case's timeline
     POST /api/cases/{id}/advance -> move the case's clock forward, running any tasks that come due
     POST /api/cases/{id}/step    -> skip ahead to the next task and run it (the UI's "Run until done")
@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 
 import engine
 import llm
-from case import Case, eleanor_case, load_case, save_case
+from case import Case, Scenario, eleanor_case, load_case, save_case
 
 app = FastAPI(title="DME Coordinator")
 
@@ -77,9 +77,9 @@ def set_model(request: ModelRequest) -> dict:
 case_lock = threading.Lock()
 
 
-def open_eleanor_case() -> Case:
+def open_eleanor_case(scenario: Scenario = "as_written") -> Case:
     """Start Eleanor's case from intake. Nothing runs until time moves forward."""
-    case = eleanor_case()
+    case = eleanor_case(scenario)
     save_case(case)
     return case
 
@@ -104,12 +104,16 @@ def get_case(case_id: str) -> Case:
         return find_case(case_id)
 
 
+class ResetRequest(BaseModel):
+    scenario: Scenario = "as_written"
+
+
 @app.post("/api/cases/{case_id}/reset")
-def reset_case(case_id: str) -> Case:
+def reset_case(case_id: str, request: ResetRequest | None = None) -> Case:
     if case_id != "eleanor":
         raise HTTPException(404, f"No case named {case_id}")
     with case_lock:
-        return open_eleanor_case()
+        return open_eleanor_case(request.scenario if request else "as_written")
 
 
 @app.post("/api/cases/{case_id}/notes")

@@ -129,6 +129,9 @@ TaskKind = Literal[
     "check_delivered",
 ]
 
+# Which version of the (mock) outside world this case runs against. See world.py.
+Scenario = Literal["as_written", "hard_to_reach"]
+
 # Where things stand with the patient herself.
 PatientStatus = Literal[
     "not_contacted",  # we haven't called her about the plan yet
@@ -169,6 +172,7 @@ class Escalation(BaseModel):
 
 class Case(BaseModel):
     id: str
+    scenario: Scenario = "as_written"
     patient: Patient
     equipment: Equipment
     pcp: Physician
@@ -272,9 +276,10 @@ def load_supplier_directory() -> list[Supplier]:
         ]
 
 
-def eleanor_case() -> Case:
+def eleanor_case(scenario: Scenario = "as_written") -> Case:
     case = Case(
         id="eleanor",
+        scenario=scenario,
         patient=Patient(
             name="Eleanor Martinez",
             age=72,

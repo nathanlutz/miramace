@@ -151,8 +151,15 @@ Your wheelchair arrived this morning. It's a standard manual wheelchair, the dri
 showed you how to fold it, and it works well. You're very happy."""
 
 
-def patient(attempt: int, topic: str = "plan") -> Persona:
-    """Eleanor Martinez herself. Misses our very first call; picks up after that.
+# Demo scenarios: how the mock world behaves, picked when the case is reset.
+#   as_written    -> the take-home's case: every failure mode, all recoverable by the system
+#   hard_to_reach -> the same, but Eleanor misses our first three calls, so a care
+#                    advocate has to step in before the system can carry on
+MISSED_CALLS_BEFORE_ANSWERING = {"as_written": 1, "hard_to_reach": 3}
+
+
+def patient(attempt: int, topic: str = "plan", scenario: str = "as_written") -> Persona:
+    """Eleanor Martinez herself. Misses our first call (or first three); picks up after that.
 
     `topic` is where things stand when we call: "plan" (first time we explain the
     plan), "update" (after the supplier has called her), "delivered" (it's arrived).
@@ -166,7 +173,7 @@ def patient(attempt: int, topic: str = "plan") -> Persona:
     return Persona(
         name="Eleanor Martinez, 72, at home in Chicago",
         instructions=instructions,
-        answers=attempt > 1,
+        answers=attempt > MISSED_CALLS_BEFORE_ANSWERING[scenario],
     )
 
 
@@ -175,7 +182,9 @@ You assumed Medicare would pay for all of it. When you hear you'll owe something
 you get worried and ask how much that is in dollars. If the caller explains it
 clearly (the yearly Part B deductible if you haven't met it, plus 20% of the
 Medicare-approved amount, with the supplier confirming the exact amount before
-delivery) you're OK with that. If they're vague, stay worried and say so.
+delivery) you're OK going ahead: knowing you'll hear the number before anything
+arrives, and can still say no then, is enough for you. If they're vague, stay
+worried and say so.
 
 You're happy with the plan. Mornings are best for delivery; you have physical
 therapy Tuesday and Thursday afternoons."""

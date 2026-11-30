@@ -292,7 +292,7 @@ def call_patient(case: Case) -> None:
     supplier = next(s for s in case.suppliers if s.status == "can_serve")  # our first choice
     attempt = case.calls_to("patient") + 1
     transcript = phone.call(
-        persona=world.patient(attempt),
+        persona=world.patient(attempt, scenario=case.scenario),
         today=today(case),
         goal=(
             "Tell the patient the plan and make sure she's comfortable with it: "
@@ -303,7 +303,8 @@ def call_patient(case: Case) -> None:
             "of the Medicare-approved amount. The supplier will confirm the exact amount before "
             "delivery. NEVER guess a dollar figure, range or ballpark. "
             "(4) Confirm her delivery address and ask which days and times work for delivery. "
-            "Don't promise a delivery date: the supplier will call her to confirm one."
+            "Don't promise a delivery date: the supplier will call her to confirm one. "
+            "(5) Before ending, ask her plainly whether she's happy to go ahead with this plan."
         ),
         facts=(
             f"- Patient: {case.patient.name}, age {case.patient.age}, {case.patient.insurance}\n"
@@ -503,7 +504,7 @@ def update_patient(case: Case) -> None:
     changed = case.supplier_told_to_patient not in (None, supplier.id)
     previous = case.supplier(case.supplier_told_to_patient).name if changed else None
     transcript = phone.call(
-        persona=world.patient(case.calls_to("patient") + 1, topic="update"),
+        persona=world.patient(case.calls_to("patient") + 1, topic="update", scenario=case.scenario),
         today=today(case),
         goal=(
             "Update the patient on her wheelchair delivery: "
@@ -595,7 +596,7 @@ def check_delivered(case: Case) -> None:
     """The last step: ask Eleanor whether the wheelchair arrived and is right."""
     supplier = case.supplier(case.chosen_supplier)
     transcript = phone.call(
-        persona=world.patient(case.calls_to("patient") + 1, topic="delivered"),
+        persona=world.patient(case.calls_to("patient") + 1, topic="delivered", scenario=case.scenario),
         today=today(case),
         goal=(
             f"Check that her {case.equipment.description.lower()} from {supplier.name} arrived, that it's the "

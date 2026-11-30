@@ -315,3 +315,27 @@ def test_resolving_an_escalation_retries_the_stuck_step_once(case):
     assert case.timeline[-1].actor == "advocate"
     with pytest.raises(ValueError):
         case.resolve_escalation(0, "again")
+
+
+def test_hard_to_reach_scenario_escalates_then_resumes_after_the_advocate(case, monkeypatch):
+    """Uses the real mock world (world.py) for who answers; only Claude's reading is stubbed."""
+    monkeypatch.setattr(phone, "call", lambda persona, **kw: [Turn(speaker="them", text="hi")] if persona.answers else [])
+    monkeypatch.setattr(
+        llm,
+        "extract",
+        lambda schema, *a: PatientCallOutcome(
+            summary="(stub)", agrees_to_plan="yes", understands_cost="yes", delivery_preference="mornings", concerns=None
+        ),
+    )
+    case.scenario = "hard_to_reach"
+    case.order_status, case.suppliers[0].status = "signed", "can_serve"
+    case.schedule("call_patient")
+    engine.run_until(case, case.now + timedelta(days=1))
+    assert case.patient_status == "no_answer"
+    assert case.escalations[-1].resume == "call_patient"
+
+    case.resolve_escalation(0, "Reached her through her daughter")
+    assert [t.kind for t in case.tasks] == ["call_patient"]
+    case.tasks = []
+    engine.call_patient(case)  # the retry: by now she picks up
+    assert case.patient_status == "agreed"

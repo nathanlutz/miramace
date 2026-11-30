@@ -6,8 +6,19 @@ type ModelOption = { id: string; name: string };
 
 type OrderStatus = "verbal_only" | "requested" | "needs_correction" | "signed";
 
+type Scenario = "as_written" | "hard_to_reach";
+
+const SCENARIOS: Record<Scenario, { label: string; hint: string }> = {
+  as_written: { label: "As written", hint: "Every failure mode from the take-home; the system recovers from all of them." },
+  hard_to_reach: {
+    label: "Eleanor is hard to reach",
+    hint: "She misses the first 3 calls, so a care advocate has to step in. Resolve it and the system carries on.",
+  },
+};
+
 type Case = {
   id: string;
+  scenario: Scenario;
   patient: {
     name: string;
     age: number;
@@ -153,7 +164,7 @@ export default function App() {
     }
   }
 
-  const resetCase = () => runCaseAction("Resetting the case", "reset");
+  const resetCase = (scenario: Scenario) => runCaseAction("Resetting the case", "reset", { scenario });
   const resolveEscalation = (index: number, note: string) =>
     runCaseAction("Resolving the escalation", `escalations/${index}/resolve`, { note });
   const advanceClock = (hours: number) =>
@@ -364,9 +375,10 @@ function CaseCard({
 }: {
   caseData: Case | null;
   error: string | null;
-  onReset: () => void;
+  onReset: (scenario: Scenario) => void;
   working: string | null;
 }) {
+  const [scenario, setScenario] = useState<Scenario>(c?.scenario ?? "as_written");
   if (!c) {
     return (
       <Card title="Case">
@@ -464,9 +476,27 @@ function CaseCard({
         </Field>
       </dl>
 
-      <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Demo scenario</p>
+        <p className="mt-0.5 text-xs text-slate-600">
+          Running: <span className="font-medium">{SCENARIOS[c.scenario ?? "as_written"].label}</span>
+        </p>
+      </div>
+      <div className="mt-3 flex items-center gap-2">
+        <select
+          value={scenario}
+          onChange={(e) => setScenario(e.target.value as Scenario)}
+          title={SCENARIOS[scenario].hint}
+          className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 outline-none focus:border-teal-500"
+        >
+          {(Object.keys(SCENARIOS) as Scenario[]).map((key) => (
+            <option key={key} value={key}>
+              {SCENARIOS[key].label}
+            </option>
+          ))}
+        </select>
         <button
-          onClick={onReset}
+          onClick={() => onReset(scenario)}
           disabled={!!working}
           className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-wait disabled:opacity-60"
         >
