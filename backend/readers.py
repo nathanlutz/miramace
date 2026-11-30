@@ -114,3 +114,72 @@ Then, judging only by what she said:
 - delivery_preference: when she'd like delivery, in her words, or null.
 - concerns: anything she's still worried about, in a few words, or null. Put
   leftover unease (like wanting the exact dollar amount) here."""
+
+
+class BookingCallOutcome(BaseModel):
+    """What a call told us about setting up delivery with the chosen supplier."""
+
+    summary: str
+    will_deliver: YesNo
+    fax_number: str | None  # where the doctor's office should send the order
+    will_call_patient: YesNo  # to set a date and tell her the exact amount she owes
+    delivery_date: str | None  # when they expect to deliver, in their words
+
+
+READ_BOOKING_CALL = """\
+You are reading the transcript of a call we made to a medical equipment supplier
+to set up delivery of a wheelchair for a patient who has chosen them.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
+
+Then, judging only by what the supplier said:
+- will_deliver: did they agree to take this on and deliver it?
+- fax_number: the fax number they gave for the doctor's order, exactly as said, or null.
+- will_call_patient: did they agree to call the patient to set a date and tell her
+  the exact amount she'll owe?
+- delivery_date: when they expect to deliver, as a short date or day like
+  "Friday, December 4" or "early next week", or null."""
+
+
+class SendOrderCallOutcome(BaseModel):
+    """What a call told us about the doctor's office faxing the order to the supplier."""
+
+    summary: str
+    will_send: YesNo
+
+
+READ_SEND_ORDER_CALL = """\
+You are reading the transcript of a call we made to a doctor's office, asking them
+to fax a patient's signed equipment order to a supplier.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
+
+Then `will_send`: did the office say they've sent it or will send it today, to the
+fax number we gave? If they say they faxed it, that's "yes" even without a
+confirmation page: we check with the supplier that it arrived. "unclear" only if
+they hedged about *sending* it, or it never got settled."""
+
+
+class SupplierCheckCallOutcome(BaseModel):
+    """What a follow-up call told us about the supplier's progress."""
+
+    summary: str
+    received_order: YesNo
+    order_code: str | None  # the billing code they read off the order they received
+    talked_to_patient: YesNo
+    delivery_date: str | None
+
+
+READ_SUPPLIER_CHECK_CALL = """\
+You are reading the transcript of a follow-up call we made to a medical equipment
+supplier who agreed to deliver a wheelchair to a patient.
+
+First, `summary`: one short, plain sentence (under 30 words) for the case timeline.
+
+Then, judging only by what the supplier said:
+- received_order: do they have the doctor's signed order?
+- order_code: the billing code (like "K0001") they read off that order, exactly as
+  said, or null if they didn't read one.
+- talked_to_patient: have they spoken with the patient about delivery and her cost?
+- delivery_date: the delivery date they gave, as a short date like "Monday, December 7",
+  or null."""

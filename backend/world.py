@@ -40,13 +40,18 @@ The caller is following up on a written order for Eleanor Martinez's wheelchair.
 It's done: Dr. Chen signed a standard written order for a standard manual
 wheelchair, K0001 (corrected, if there was ever a mix-up). If they ask, read that
 back. You can fax it to whichever equipment supplier they're using: ask which
-supplier and their fax number. If they don't have one yet, say to call back with it."""
+supplier and their fax number. If they don't have one yet, say to call back with it.
+Once you have a supplier name and fax number, that's all you need: take the fax
+number the caller gives you as correct, and make no extra checks with the doctor. Fax it right away while they're on the line and tell them it's sent.
+(No need to wait for a confirmation page.)"""
 
     return Persona(
         name="Maria, front desk at Sunrise Family Medicine (Dr. Sarah Chen's office)",
         instructions=(
-            "You're busy but friendly. You can pull up Eleanor's chart by her name alone, "
-            f"so don't ask for her date of birth or address.\n\n{behaviour}"
+            "You're busy but friendly. You can pull up Eleanor's chart by her name and date of "
+            "birth. Eleanor has signed a release on file that lets her care team (the caller) "
+            "coordinate her equipment with your office, so you can discuss her order with them "
+            f"and act on their requests.\n\n{behaviour}"
         ),
     )
 
@@ -62,7 +67,20 @@ instructions below say otherwise: you're taking new Medicare patients, you accep
 Medicare assignment (the patient only owes the 20% coinsurance and deductible),
 you have standard manual wheelchairs (K0001) in stock, and you deliver anywhere in
 Chicago. Answer the caller's questions honestly and briefly; don't volunteer things
-they didn't ask."""
+they didn't ask.
+
+A patient's care team may call for her. If they give her name and date of birth and
+say she authorized them, that's enough: discuss her order with them.
+
+If the caller is setting up a delivery for a patient who has chosen you: take the
+details, give your fax number so the doctor's office can send the signed order,
+agree to call the patient to set a delivery date and tell her the exact amount
+she'll owe, and say when you expect to deliver as a specific weekday and date.
+
+If the caller is checking on an order: you received the doctor's signed order by
+fax. If asked, read the item and code from it: "standard manual wheelchair,
+K0001". You've called the patient, gone over her cost, and set a delivery date:
+say it as a specific weekday and date in the next few days, like "Tuesday, December 8"."""
 
 SOLID_YES = "You can deliver within about three business days of getting the doctor's order."
 
@@ -75,11 +93,14 @@ NO_ASSIGNMENT = (
 SUBURBS_ONLY = "You only deliver in your own suburb and the ones next to it, not in the city of Chicago."
 SAYS_YES = "You're eager to help: yes to everything, and you can deliver as soon as tomorrow."
 
+# "Says yes, then goes silent": from this call onwards, nobody picks up.
+GOES_SILENT_FROM_CALL = {"northside-careplus-equipment": 3}
+
 SUPPLIER_BEHAVIOUR = {
     "lakeshore-home-medical-equipment": NOT_TAKING_NEW,
     "windy-city-mobility-dme": OUT_OF_STOCK,
     "prairie-state-medical-supply": None,  # nobody answers
-    "northside-careplus-equipment": SAYS_YES,  # but goes silent later (handoff step)
+    "northside-careplus-equipment": SAYS_YES,  # ...and then goes silent (see above)
     "chicagoland-durable-medical": SOLID_YES,
     "roosevelt-medical-supply-co": NO_ASSIGNMENT,
     "halsted-home-health-supply": SOLID_YES,
@@ -91,13 +112,15 @@ SUPPLIER_BEHAVIOUR = {
 }
 
 
-def supplier(supplier: Supplier) -> Persona:
-    """Whoever answers at this supplier."""
+def supplier(supplier: Supplier, attempt: int) -> Persona:
+    """Whoever answers at this supplier, on our `attempt`-th call to them."""
     behaviour = SUPPLIER_BEHAVIOUR.get(supplier.id, SOLID_YES)
+    silent_from = GOES_SILENT_FROM_CALL.get(supplier.id)
+    fax = supplier.phone[:-1] + "9"  # made up: every supplier's fax is its phone number ending in 9
     return Persona(
         name=f"the person who answers the phone at {supplier.name}, {supplier.address}",
-        instructions=f"{SUPPLIER_DEFAULTS}\n\n{behaviour}".strip(),
-        answers=behaviour is not None,
+        instructions=f"{SUPPLIER_DEFAULTS}\n\nYour fax number is {fax}.\n\n{behaviour or ''}".strip(),
+        answers=behaviour is not None and (silent_from is None or attempt < silent_from),
     )
 
 

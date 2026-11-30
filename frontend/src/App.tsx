@@ -23,6 +23,9 @@ type Case = {
   patient_status: PatientStatus;
   delivery_preference: string | null;
   escalations: Escalation[];
+  chosen_supplier: string | null;
+  delivery_status: DeliveryStatus;
+  delivery_date: string | null;
   timeline: TimelineEvent[];
   tasks: Task[];
   calls: Call[];
@@ -60,7 +63,23 @@ const PATIENT_STATUS: Record<PatientStatus, { label: string; style: string }> = 
   unclear: { label: "Unsure", style: "bg-violet-50 text-violet-700 ring-violet-200" },
 };
 
-type TaskKind = "request_order" | "check_order" | "call_next_supplier" | "call_patient";
+type DeliveryStatus = "not_started" | "booked" | "order_sent" | "confirmed";
+
+const DELIVERY_STATUS: Record<DeliveryStatus, { label: string; style: string }> = {
+  not_started: { label: "Not booked yet", style: "bg-slate-50 text-slate-600 ring-slate-200" },
+  booked: { label: "Booked", style: "bg-sky-50 text-sky-700 ring-sky-200" },
+  order_sent: { label: "Order faxed to supplier", style: "bg-sky-50 text-sky-700 ring-sky-200" },
+  confirmed: { label: "Confirmed", style: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+};
+
+type TaskKind =
+  | "request_order"
+  | "check_order"
+  | "call_next_supplier"
+  | "call_patient"
+  | "book_delivery"
+  | "send_order"
+  | "confirm_with_supplier";
 
 type Task = { due: string; kind: TaskKind };
 
@@ -69,6 +88,9 @@ const TASK_LABEL: Record<TaskKind, string> = {
   check_order: "Check whether the order is signed",
   call_next_supplier: "Call the next supplier",
   call_patient: "Call Eleanor with the plan",
+  book_delivery: "Book delivery with the supplier",
+  send_order: "Have the PCP fax the order to the supplier",
+  confirm_with_supplier: "Check the supplier has the order",
 };
 
 const CASE_ID = "eleanor";
@@ -367,6 +389,17 @@ function CaseCard({
             <span className="mt-1 block text-xs text-slate-500">
               Code on order: <span className="font-mono">{c.order_code}</span>
               {c.order_code === c.equipment.hcpcs_code ? " ✓ matches" : ` ✗ needs ${c.equipment.hcpcs_code}`}
+            </span>
+          )}
+        </Field>
+        <Field label="Delivery">
+          <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${DELIVERY_STATUS[c.delivery_status].style}`}>
+            {DELIVERY_STATUS[c.delivery_status].label}
+          </span>
+          {c.chosen_supplier && (
+            <span className="mt-1 block text-xs text-slate-500">
+              {c.suppliers.find((s) => s.id === c.chosen_supplier)?.name}
+              {c.delivery_date ? ` · ${c.delivery_date}` : ""}
             </span>
           )}
         </Field>
@@ -758,7 +791,11 @@ function SuppliersCard({ caseData }: { caseData: Case | null }) {
             {suppliers.map((sup) => {
               const st = SUPPLIER_STATUS[sup.status];
               return (
-                <li key={sup.id} className="rounded-lg px-2 py-1.5 hover:bg-slate-50" title={`${sup.phone} · ${sup.address}`}>
+                <li
+                  key={sup.id}
+                  className={`rounded-lg px-2 py-1.5 ${sup.id === caseData.chosen_supplier ? "bg-teal-50 ring-1 ring-teal-200" : "hover:bg-slate-50"}`}
+                  title={`${sup.phone} · ${sup.address}`}
+                >
                   <div className="flex items-center gap-2.5">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${st.dot}`} />
                     <div className="min-w-0 flex-1">
@@ -767,8 +804,12 @@ function SuppliersCard({ caseData }: { caseData: Case | null }) {
                       </p>
                       <p className="truncate text-[11px] text-slate-400">{sup.note ?? shortArea(sup.address)}</p>
                     </div>
-                    {sup.status !== "not_called" && (
-                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${st.chip}`}>{st.label}</span>
+                    {sup.id === caseData.chosen_supplier ? (
+                      <span className="shrink-0 rounded bg-teal-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Chosen</span>
+                    ) : (
+                      sup.status !== "not_called" && (
+                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${st.chip}`}>{st.label}</span>
+                      )
                     )}
                   </div>
                 </li>
@@ -847,6 +888,9 @@ function Inbox({
 
 const RESUME_LABEL: Partial<Record<TaskKind, string>> = {
   request_order: "the system will call the PCP's office again",
+  book_delivery: "the system will call the supplier again to book",
+  send_order: "the system will ask the PCP's office to fax the order again",
+  confirm_with_supplier: "the system will check with the supplier again",
   call_patient: "the system will call Eleanor again",
 };
 

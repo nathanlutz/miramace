@@ -32,6 +32,7 @@ class Patient(BaseModel):
     name: str
     age: int
     insurance: str
+    date_of_birth: str | None = None  # how offices and suppliers confirm they have the right patient
     phone: str | None = None
     address: str | None = None
     medicare_number: str | None = None  # the MBI on her Medicare card; suppliers bill with it
@@ -75,6 +76,9 @@ class Supplier(BaseModel):
     address: str
     status: SupplierStatus = "not_called"
     note: str | None = None  # one line: why they can or can't serve her
+    fax: str | None = None  # where the doctor's office sends the order; they give it to us at booking
+    order_faxes: int = 0  # how many times we've asked the doctor's office to fax them the order
+    missed_calls: int = 0  # unanswered calls after they agreed to deliver
 
 
 # Who on our side did something on the case:
@@ -112,7 +116,15 @@ class Event(BaseModel):
 
 
 # The kinds of work the engine knows how to do. Each one has a handler in engine.py.
-TaskKind = Literal["request_order", "check_order", "call_next_supplier", "call_patient"]
+TaskKind = Literal[
+    "request_order",
+    "check_order",
+    "call_next_supplier",
+    "call_patient",
+    "book_delivery",
+    "send_order",
+    "confirm_with_supplier",
+]
 
 # Where things stand with the patient herself.
 PatientStatus = Literal[
@@ -121,6 +133,15 @@ PatientStatus = Literal[
     "agreed",  # she's OK with the plan and understands what she'll owe
     "declined",  # she doesn't want to go ahead
     "unclear",  # we talked, but she's unsure or confused (e.g. about cost)
+]
+
+
+# The handoff to the chosen supplier, step by step.
+DeliveryStatus = Literal[
+    "not_started",  # no supplier booked yet
+    "booked",  # the supplier agreed to deliver and gave us a fax number
+    "order_sent",  # the doctor's office says it faxed them the signed order
+    "confirmed",  # the supplier has the order (right code) and a delivery date
 ]
 
 
@@ -156,6 +177,9 @@ class Case(BaseModel):
     patient_status: PatientStatus = "not_contacted"
     delivery_preference: str | None = None  # when she'd like it delivered, in her words
     escalations: list[Escalation] = []  # the care advocate's inbox for this case
+    chosen_supplier: str | None = None  # id of the supplier we're handing off to
+    delivery_status: DeliveryStatus = "not_started"
+    delivery_date: str | None = None  # as the supplier said it, e.g. "Friday morning, Dec 4"
 
     # Simulated time. Each case keeps its own clock, so a demo can skip ahead
     # days in seconds. In production this would simply be the real time.
@@ -187,6 +211,9 @@ class Case(BaseModel):
         self.log("advocate", f"Resolved \"{escalation.reason}\" Note: {note}")
         if escalation.resume:
             self.schedule(escalation.resume)
+
+    def supplier(self, supplier_id: str) -> Supplier:
+        return next(s for s in self.suppliers if s.id == supplier_id)
 
     def calls_to(self, party: str) -> int:
         return sum(1 for call in self.calls if call.party == party)
@@ -247,6 +274,7 @@ def eleanor_case() -> Case:
             # ASSUMED: the take-home's intake summary doesn't list these, but any
             # real intake call would capture them. The values are made up; the
             # Medicare number is the example MBI that CMS publishes.
+            date_of_birth="March 14, 1954",
             phone="(773) 555-0164",
             address="4721 N Lincoln Ave, Chicago, IL 60625",
             medicare_number="1EG4-TE5-MK73",

@@ -23,7 +23,10 @@ MAX_TURNS = 16  # a safety net so a call can't go on forever
 # Who our caller is. It always says up front that it's an automated assistant:
 # people should know when they're talking to an AI, especially in healthcare.
 CALLER_NAME = "Mira"
-CALLER_INTRO = f"{CALLER_NAME}, an automated assistant with the patient's care team"
+CALLER_INTRO = (
+    f"{CALLER_NAME}, an automated assistant with the patient's care team. The care team is an "
+    "independent care-coordination service: not her doctor's office, not a supplier, not Medicare"
+)
 
 SPEAKING_RULES = f"""\
 This is a live phone call. Reply with only the words you say out loud: one short
@@ -40,8 +43,12 @@ class Persona:
     answers: bool = True  # False: the phone rings out and nobody picks up
 
 
-def call(persona: Persona, goal: str, facts: str) -> list[Turn]:
-    """Place a call and return the transcript (empty if nobody picked up)."""
+def call(persona: Persona, goal: str, facts: str, today: str = "") -> list[Turn]:
+    """Place a call and return the transcript (empty if nobody picked up).
+
+    `today` (e.g. "Wednesday, December 2") is told to both sides, so dates they
+    mention make sense.
+    """
     if not persona.answers:
         return []
 
@@ -54,6 +61,9 @@ def call(persona: Persona, goal: str, facts: str) -> list[Turn]:
         f"Goal of this call: {goal}\n\nWhat you know:\n{facts}\n\n{SPEAKING_RULES}"
     )
     their_prompt = f"You are {persona.name}, answering the phone.\n\n{persona.instructions}\n\n{SPEAKING_RULES}"
+    if today:
+        our_prompt += f"\n\nToday is {today}."
+        their_prompt += f"\n\nToday is {today}."
 
     transcript: list[Turn] = []
     speaker = "them"  # they pick up and speak first
