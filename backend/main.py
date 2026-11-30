@@ -24,6 +24,7 @@ Endpoints:
 Run it with:  uv run fastapi dev main.py
 """
 
+import threading
 from datetime import timedelta
 
 from fastapi import FastAPI, HTTPException
@@ -67,6 +68,12 @@ def set_model(request: ModelRequest) -> dict:
     return {"current": llm.current_model}
 
 
+# Endpoints that change a case can take several seconds (they make phone calls).
+# This lock makes them take turns, so two requests never edit a case at once and
+# overwrite each other's work. One lock for everything is plenty for a prototype.
+case_lock = threading.Lock()
+
+
 def open_eleanor_case() -> Case:
     """Start Eleanor's case from intake and do whatever is due right away."""
     case = eleanor_case()
@@ -91,14 +98,16 @@ class NoteRequest(BaseModel):
 
 @app.get("/api/cases/{case_id}")
 def get_case(case_id: str) -> Case:
-    return find_case(case_id)
+    with case_lock:
+        return find_case(case_id)
 
 
 @app.post("/api/cases/{case_id}/reset")
 def reset_case(case_id: str) -> Case:
     if case_id != "eleanor":
         raise HTTPException(404, f"No case named {case_id}")
-    return open_eleanor_case()
+    with case_lock:
+        return open_eleanor_case()
 
 
 @app.post("/api/cases/{case_id}/notes")
@@ -106,10 +115,11 @@ def add_note(case_id: str, request: NoteRequest) -> Case:
     text = request.text.strip()
     if not text:
         raise HTTPException(400, "Note is empty")
-    case = find_case(case_id)
-    case.log("advocate", text)
-    save_case(case)
-    return case
+    with case_lock:
+        case = find_case(case_id)
+        case.log("advocate", text)
+        save_case(case)
+        return case
 
 
 class AdvanceRequest(BaseModel):
@@ -118,7 +128,8 @@ class AdvanceRequest(BaseModel):
 
 @app.post("/api/cases/{case_id}/advance")
 def advance(case_id: str, request: AdvanceRequest) -> Case:
-    case = find_case(case_id)
-    engine.run_until(case, case.now + timedelta(hours=request.hours))
-    save_case(case)
-    return case
+    with case_lock:
+        case = find_case(case_id)
+        engine.run_until(case, case.now + timedelta(hours=request.hours))
+        save_case(case)
+        return case

@@ -65,19 +65,34 @@ export default function App() {
     if (r.ok) setModel((await r.json()).current);
   }
 
-  async function resetCase() {
-    const r = await fetch(`/api/cases/${CASE_ID}/reset`, { method: "POST" });
-    if (r.ok) setCaseData(await r.json());
+  // What the case is busy doing right now (calls can take a while), or null.
+  const [working, setWorking] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function runCaseAction(label: string, path: string, body?: unknown) {
+    if (working) return;
+    setWorking(label);
+    setActionError(null);
+    try {
+      const r = await fetch(`/api/cases/${CASE_ID}/${path}`, {
+        method: "POST",
+        headers: body ? { "Content-Type": "application/json" } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      setCaseData(await r.json());
+    } catch (e) {
+      setActionError(`${label} failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setWorking(null);
+    }
   }
 
-  async function advanceClock(hours: number) {
-    const r = await fetch(`/api/cases/${CASE_ID}/advance`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ hours }),
+  const resetCase = () => runCaseAction("Resetting the case", "reset");
+  const advanceClock = (hours: number) =>
+    runCaseAction(`Advancing ${hours >= 24 ? `${hours / 24} day${hours === 24 ? "" : "s"}` : `${hours} hour`}`, "advance", {
+      hours,
     });
-    if (r.ok) setCaseData(await r.json());
-  }
 
   async function addNote(text: string): Promise<boolean> {
     const r = await fetch(`/api/cases/${CASE_ID}/notes`, {
@@ -120,11 +135,12 @@ export default function App() {
       <Header health={health} models={models} model={model} onModelChange={chooseModel} />
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[320px_1fr]">
         <aside className="space-y-6">
-          <CaseCard caseData={caseData} error={caseError} onReset={resetCase} />
-          <ClockCard caseData={caseData} onAdvance={advanceClock} />
+          <CaseCard caseData={caseData} error={caseError} onReset={resetCase} working={working} />
+          <ClockCard caseData={caseData} onAdvance={advanceClock} working={working} />
           <SystemStatus health={health} model={model} />
         </aside>
         <div className="min-w-0 space-y-6">
+          <WorkingBanner working={working} error={actionError} onDismiss={() => setActionError(null)} />
           <Timeline caseData={caseData} onAddNote={addNote} />
         </div>
       </main>
@@ -239,10 +255,12 @@ function CaseCard({
   caseData: c,
   error,
   onReset,
+  working,
 }: {
   caseData: Case | null;
   error: string | null;
   onReset: () => void;
+  working: string | null;
 }) {
   if (!c) {
     return (
@@ -313,9 +331,11 @@ function CaseCard({
       <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
         <button
           onClick={onReset}
-          className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-800"
+          disabled={!!working}
+          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-wait disabled:opacity-60"
         >
-          Reset case
+          {working === "Resetting the case" && <Spinner />}
+          {working === "Resetting the case" ? "Resetting…" : "Reset case"}
         </button>
       </div>
     </Card>
@@ -489,13 +509,21 @@ function Timeline({
   );
 }
 
-function ClockCard({ caseData, onAdvance }: { caseData: Case | null; onAdvance: (hours: number) => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
+function ClockCard({
+  caseData,
+  onAdvance,
+  working,
+}: {
+  caseData: Case | null;
+  onAdvance: (hours: number) => Promise<void>;
+  working: string | null;
+}) {
+  const [clicked, setClicked] = useState<number | null>(null);
 
   async function step(hours: number) {
-    setBusy(true);
+    setClicked(hours);
     await onAdvance(hours);
-    setBusy(false);
+    setClicked(null);
   }
 
   const start = caseData?.timeline[0]?.at ?? caseData?.now;
@@ -531,10 +559,11 @@ function ClockCard({ caseData, onAdvance }: { caseData: Case | null; onAdvance: 
               <button
                 key={b.hours}
                 onClick={() => step(b.hours)}
-                disabled={busy}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-wait disabled:opacity-60"
+                disabled={!!working}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-wait disabled:opacity-60"
               >
-                {busy ? "Working…" : b.label}
+                {working && clicked === b.hours && <Spinner />}
+                {b.label}
               </button>
             ))}
           </div>
@@ -616,6 +645,33 @@ function CallTranscript({ call }: { call: Call }) {
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+function Spinner() {
+  return <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent opacity-70" />;
+}
+
+function WorkingBanner({ working, error, onDismiss }: { working: string | null; error: string | null; onDismiss: () => void }) {
+  if (error) {
+    return (
+      <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <span>{error}</span>
+        <button onClick={onDismiss} className="text-xs font-medium text-rose-500 hover:text-rose-700">
+          Dismiss
+        </button>
+      </div>
+    );
+  }
+  if (!working) return null;
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
+      <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-violet-300 border-t-violet-600" />
+      <div>
+        <p className="font-medium">{working}…</p>
+        <p className="text-xs text-violet-600">Phone calls are simulated with Claude in real time, so this can take a little while.</p>
+      </div>
     </div>
   );
 }
