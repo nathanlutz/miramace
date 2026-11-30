@@ -99,6 +99,19 @@ def run_until(case: Case, until: datetime) -> None:
     case.move_clock_to(until)
 
 
+def step(case: Case) -> bool:
+    """Jump to the next task's due time and run what's due. False if nothing is left to do.
+
+    Nothing left can mean the case is complete, or that everything still open is
+    waiting on a care advocate.
+    """
+    task = min(case.tasks, key=lambda task: task.due, default=None)
+    if task is None:
+        return False
+    run_until(case, max(task.due, case.now))
+    return True
+
+
 def next_due(case: Case, until: datetime) -> Task | None:
     due = [task for task in case.tasks if task.due <= until]
     return min(due, key=lambda task: task.due, default=None)

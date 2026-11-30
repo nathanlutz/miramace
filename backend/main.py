@@ -21,6 +21,7 @@ Endpoints:
     POST /api/cases/{id}/reset   -> put a case back to its starting state
     POST /api/cases/{id}/notes   -> a care advocate adds a note to the case's timeline
     POST /api/cases/{id}/advance -> move the case's clock forward, running any tasks that come due
+    POST /api/cases/{id}/step    -> skip ahead to the next task and run it (the UI's "Run until done")
     POST /api/cases/{id}/escalations/{n}/resolve -> a care advocate resolves an escalation
 
 Run it with:  uv run fastapi dev main.py
@@ -153,5 +154,14 @@ def resolve_escalation(case_id: str, index: int, request: ResolveRequest) -> Cas
             case.resolve_escalation(index, note)
         except ValueError as error:
             raise HTTPException(400, str(error))
+        save_case(case)
+        return case
+
+
+@app.post("/api/cases/{case_id}/step")
+def step(case_id: str) -> Case:
+    with case_lock:
+        case = find_case(case_id)
+        engine.step(case)
         save_case(case)
         return case

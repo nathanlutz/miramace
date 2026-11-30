@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 type Health = "checking" | "up" | "down";
 
@@ -161,6 +161,34 @@ export default function App() {
       hours,
     });
 
+  // "Run until done": take one step at a time, so the timeline fills in live,
+  // until there's nothing left the system can do on its own.
+  const stopRequested = useRef(false);
+  const [autoRunning, setAutoRunning] = useState(false);
+
+  async function runUntilDone() {
+    if (working || !caseData) return;
+    stopRequested.current = false;
+    setAutoRunning(true);
+    setActionError(null);
+    let current: Case = caseData;
+    try {
+      for (let i = 0; i < 100 && current.tasks.length > 0 && !stopRequested.current; i++) {
+        const next = [...current.tasks].sort((a, b) => Date.parse(a.due) - Date.parse(b.due))[0];
+        setWorking(TASK_LABEL[next.kind] ?? next.kind);
+        const r = await fetch(`/api/cases/${CASE_ID}/step`, { method: "POST" });
+        if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+        current = await r.json();
+        setCaseData(current);
+      }
+    } catch (e) {
+      setActionError(`Run failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setWorking(null);
+      setAutoRunning(false);
+    }
+  }
+
   async function addNote(text: string): Promise<boolean> {
     const r = await fetch(`/api/cases/${CASE_ID}/notes`, {
       method: "POST",
@@ -203,10 +231,18 @@ export default function App() {
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[320px_1fr]">
         <aside className="space-y-6">
           <CaseCard caseData={caseData} error={caseError} onReset={resetCase} working={working} />
-          <ClockCard caseData={caseData} onAdvance={advanceClock} working={working} />
+          <ClockCard
+            caseData={caseData}
+            onAdvance={advanceClock}
+            working={working}
+            autoRunning={autoRunning}
+            onRunUntilDone={runUntilDone}
+            onStop={() => (stopRequested.current = true)}
+          />
           <SuppliersCard caseData={caseData} />
         </aside>
         <div className="min-w-0 space-y-6">
+          <Progress caseData={caseData} />
           <WorkingBanner working={working} error={actionError} onDismiss={() => setActionError(null)} />
           <Inbox caseData={caseData} onResolve={resolveEscalation} working={working} />
           <Timeline caseData={caseData} onAddNote={addNote} />
@@ -595,10 +631,16 @@ function ClockCard({
   caseData,
   onAdvance,
   working,
+  autoRunning,
+  onRunUntilDone,
+  onStop,
 }: {
   caseData: Case | null;
   onAdvance: (hours: number) => Promise<void>;
   working: string | null;
+  autoRunning: boolean;
+  onRunUntilDone: () => void;
+  onStop: () => void;
 }) {
   const [clicked, setClicked] = useState<number | null>(null);
 
@@ -632,7 +674,26 @@ function ClockCard({
               </p>
             </div>
           </div>
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          {autoRunning ? (
+            <button
+              onClick={onStop}
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700"
+            >
+              <Spinner /> Running… click to stop after this step
+            </button>
+          ) : (
+            <button
+              onClick={onRunUntilDone}
+              disabled={!!working || caseData.tasks.length === 0}
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
+                <path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l11-6.9a1 1 0 0 0 0-1.7l-11-6.9A1 1 0 0 0 8 5.1Z" />
+              </svg>
+              {caseData.tasks.length === 0 ? "Nothing left to run" : "Run until done"}
+            </button>
+          )}
+          <div className="mt-2 grid grid-cols-3 gap-2">
             {[
               { label: "+1 hour", hours: 1 },
               { label: "+1 day", hours: 24 },
@@ -963,5 +1024,93 @@ function OpenEscalation({
         {e.resume ? `Once resolved, ${RESUME_LABEL[e.resume] ?? `the system will retry: ${e.resume}`}.` : "Nothing is retried automatically after this one."}
       </p>
     </div>
+  );
+}
+
+type StepState = "done" | "active" | "blocked" | "waiting";
+
+function Progress({ caseData: c }: { caseData: Case | null }) {
+  if (!c) return null;
+  const open = c.escalations.filter((e) => !e.resolved_at).length > 0;
+  const chosen = c.suppliers.find((s) => s.id === c.chosen_supplier);
+  const able = c.suppliers.filter((s) => s.status === "can_serve");
+  const called = c.suppliers.filter((s) => s.status !== "not_called").length;
+
+  const steps: { title: string; detail: string; state: StepState }[] = [
+    {
+      title: "Signed order",
+      detail:
+        c.order_status === "signed"
+          ? `Signed · ${c.order_code} ✓`
+          : c.order_status === "needs_correction"
+            ? `Wrong code (${c.order_code}), fixing`
+            : c.order_status === "requested"
+              ? "With Dr. Chen to sign"
+              : "Verbal only",
+      state: c.order_status === "signed" ? "done" : c.order_status === "needs_correction" ? "blocked" : "active",
+    },
+    {
+      title: "Supplier",
+      detail: chosen ? chosen.name : able.length ? `${able.length} can serve` : `${called}/${c.suppliers.length} called`,
+      state: chosen && ["confirmed", "delivered"].includes(c.delivery_status) ? "done" : able.length || chosen ? "active" : "active",
+    },
+    {
+      title: "Eleanor on board",
+      detail:
+        c.patient_status === "agreed"
+          ? "Agreed · knows her cost"
+          : c.patient_status === "not_contacted"
+            ? "Not contacted yet"
+            : PATIENT_STATUS[c.patient_status].label,
+      state:
+        c.patient_status === "agreed"
+          ? "done"
+          : ["declined", "unclear"].includes(c.patient_status)
+            ? "blocked"
+            : c.patient_status === "not_contacted"
+              ? "waiting"
+              : "active",
+    },
+    {
+      title: "Delivered",
+      detail:
+        c.delivery_status === "delivered"
+          ? "Case complete"
+          : c.delivery_date && c.delivery_status !== "not_started"
+            ? c.delivery_date
+            : DELIVERY_STATUS[c.delivery_status].label,
+      state: c.delivery_status === "delivered" ? "done" : c.delivery_status === "not_started" ? "waiting" : "active",
+    },
+  ];
+
+  const dot: Record<StepState, string> = {
+    done: "bg-emerald-500 text-white ring-emerald-500",
+    active: "bg-white text-teal-600 ring-teal-400",
+    blocked: "bg-white text-rose-600 ring-rose-400",
+    waiting: "bg-white text-slate-300 ring-slate-200",
+  };
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Progress</h2>
+        {open && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">Waiting on an advocate</span>}
+      </div>
+      <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {steps.map((st, i) => (
+          <li key={st.title} className="flex min-w-0 items-start gap-2.5">
+            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ring-2 ${dot[st.state]}`}>
+              {st.state === "done" ? "✓" : i + 1}
+            </span>
+            <div className="min-w-0">
+              <p className={`text-sm font-medium ${st.state === "waiting" ? "text-slate-400" : "text-slate-800"}`}>{st.title}</p>
+              <p className={`truncate text-xs ${st.state === "blocked" ? "text-rose-600" : "text-slate-500"}`} title={st.detail}>
+                {st.detail}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
